@@ -1,0 +1,34 @@
+# Arquivos pessoais de e-mail (contêm e-mail corporativo, cabeçalhos e IPs internos)
+*.msg
+*.eml
+
+# Dependências e caches Node / Expo
+node_modules/
+.expo/
+.expo-check/
+.expo-home/
+.test-dist/
+dist/
+web-build/
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# Builds nativos e APKs gerados (reconstruíveis via `npx expo prebuild`)
+eponto-app/android/
+eponto-app/ios/
+*.apk
+*.aab
+*.ipa
+*.jks
+*.keystore
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Ambiente e SO
+.env
+.env*.local
+.DS_Store
+Thumbs.db
