@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { AddPunchModal } from '../components/AddPunchModal';
 import {
+  ABSENCE_TYPE_META,
   formatClock,
   formatDateBR,
   formatDuration,
@@ -22,6 +23,7 @@ import {
   parseClockToMinutes,
   parseDateKey,
 } from '../domain/defaults';
+import { findScheduledAbsenceForDate } from '../domain/epontoEngine';
 import {
   AbonoType,
   DayConsolidation,
@@ -36,9 +38,10 @@ const WEEKDAYS = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 const DAY_TYPES: Array<{ value: DayType; label: string }> = [
   { value: 'normal', label: 'Normal' },
   { value: 'feriado', label: 'Feriado' },
+  { value: 'ponto_facultativo', label: 'Ponto Fac.' },
   { value: 'ferias', label: 'Férias' },
   { value: 'recesso', label: 'Recesso' },
-  { value: 'licenca', label: 'Licença' },
+  { value: 'licenca', label: 'Afastamento' },
 ];
 
 export function CalendarScreen() {
@@ -296,7 +299,7 @@ export function CalendarScreen() {
                   <View style={styles.dayBody}>
                     {day.dayType !== 'normal' ? (
                       <Text style={styles.leaveTag} numberOfLines={1}>
-                        {day.dayType.slice(0, 4).toUpperCase()}
+                        {ABSENCE_TYPE_META[day.dayType].shortTag}
                       </Text>
                     ) : showBalance ? (
                       <Text
@@ -386,6 +389,29 @@ export function CalendarScreen() {
                     />
                   </Pressable>
                 </View>
+
+                {/* Scheduled absence notice (from Config) */}
+                {(() => {
+                  const sched = findScheduledAbsenceForDate(
+                    selectedDay.date,
+                    settings,
+                  );
+                  if (!sched) return null;
+                  return (
+                    <View style={styles.schedNotice}>
+                      <Ionicons
+                        name="calendar"
+                        size={15}
+                        color={COLORS.primaryDark}
+                      />
+                      <Text style={styles.schedNoticeText}>
+                        Configurado previamente:{' '}
+                        {ABSENCE_TYPE_META[sched.type].label}
+                        {sched.label ? ` — ${sched.label}` : ''}
+                      </Text>
+                    </View>
+                  );
+                })()}
 
                 {/* Warnings */}
                 {selectedDay.warnings.length > 0 && (
@@ -801,6 +827,23 @@ const styles = StyleSheet.create({
     padding: 10,
     marginBottom: 12,
     gap: 4,
+  },
+  schedNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    backgroundColor: COLORS.primarySoft,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
+    borderRadius: 11,
+    padding: 10,
+    marginBottom: 10,
+  },
+  schedNoticeText: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.primaryDark,
   },
   warnBoxText: {
     fontSize: 12,

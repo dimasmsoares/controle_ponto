@@ -56,6 +56,9 @@ export async function loadPersistedState(): Promise<PersistedState> {
     const settings: AppSettings = {
       ...defaults,
       ...savedSettings,
+      scheduledAbsences: Array.isArray(savedSettings.scheduledAbsences)
+        ? savedSettings.scheduledAbsences
+        : [],
       workWindow: {
         ...defaults.workWindow,
         ...(savedSettings.workWindow ?? {}),

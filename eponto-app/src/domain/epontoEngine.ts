@@ -15,8 +15,49 @@ import {
   LiveWorkState,
   MonthConsolidation,
   PunchRecord,
+  ScheduledAbsence,
   WorkSegment,
 } from './types';
+
+/**
+ * Finds the first pre-configured vacation/leave/holiday/ponto facultativo covering `dateKey`.
+ */
+export function findScheduledAbsenceForDate(
+  dateKey: string,
+  settings: AppSettings,
+): ScheduledAbsence | undefined {
+  const list = settings.scheduledAbsences ?? [];
+  return list.find(
+    (item) => dateKey >= item.startDate && dateKey <= item.endDate,
+  );
+}
+
+/**
+ * Merges a per-day override with any pre-configured ScheduledAbsence in settings.
+ * Explicit per-day non-normal override takes precedence; otherwise scheduled absence applies.
+ */
+export function resolveEffectiveDayOverride(
+  dateKey: string,
+  override: DayOverride | undefined,
+  settings: AppSettings,
+): DayOverride | undefined {
+  const scheduled = findScheduledAbsenceForDate(dateKey, settings);
+  if (!scheduled) return override;
+
+  if (override && override.dayType !== 'normal') {
+    return override;
+  }
+
+  return {
+    date: dateKey,
+    dayType: scheduled.type,
+    authorizeOutsideWindow: override?.authorizeOutsideWindow,
+    hasNocturnalSession: override?.hasNocturnalSession,
+    nocturnalSessionEnd: override?.nocturnalSessionEnd,
+    abonos: override?.abonos ?? [],
+    note: override?.note || scheduled.label,
+  };
+}
 
 const NOCTURNAL_WINDOW_START = 19 * 60; // 19:00
 const NOCTURNAL_ENTRY_END = 19 * 60 + 30; // 19:30
@@ -285,10 +326,11 @@ function evaluateNocturnalSession(
 export function consolidateDay(
   dateKey: string,
   punchesInput: PunchRecord[],
-  override: DayOverride | undefined,
+  overrideInput: DayOverride | undefined,
   settings: AppSettings,
   options?: { isToday?: boolean; isFuture?: boolean; nowMinutes?: number },
 ): DayConsolidation {
+  const override = resolveEffectiveDayOverride(dateKey, overrideInput, settings);
   const dateObj = parseDateKey(dateKey);
   const dow = dateObj.getDay();
   const isWeekend = dow === 0 || dow === 6;

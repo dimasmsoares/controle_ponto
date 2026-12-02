@@ -258,3 +258,57 @@ test('Live predictions: 08:30 entry gives 15:30 (7h sobreaviso), 15:40 (7h10 max
   assert.equal(pred.exitForFullDayAtMinutes, 17 * 60); // 17:00 (8h + 30m future break)
   assert.equal(pred.exitForFullDayAssumesFutureBreak, true);
 });
+
+test('Scheduled absences (vacations, leaves, holidays & ponto facultativo) zero out expected workload and sobreaviso', () => {
+  const settings = createDefaultSettings(new Date(2026, 11, 2));
+  settings.scheduledAbsences = [
+    {
+      id: 'vac1',
+      type: 'ferias',
+      startDate: '2026-12-14',
+      endDate: '2026-12-18', // 5 business days
+      label: 'Férias 1ª parcela',
+    },
+    {
+      id: 'fac1',
+      type: 'ponto_facultativo',
+      startDate: '2026-12-24',
+      endDate: '2026-12-24',
+      label: 'Véspera de Natal',
+    },
+    {
+      id: 'hol1',
+      type: 'feriado',
+      startDate: '2026-12-25',
+      endDate: '2026-12-25',
+      label: 'Natal',
+    },
+  ];
+
+  // Check single vacation day
+  const vacDay = consolidateDay('2026-12-15', [], undefined, settings);
+  assert.equal(vacDay.dayType, 'ferias');
+  assert.equal(vacDay.isWorkday, false);
+  assert.equal(vacDay.expectedMinutes, 0);
+  assert.equal(vacDay.sobreavisoDayMinutes, 0);
+  assert.equal(vacDay.balanceMinutes, 0);
+
+  // Check ponto facultativo day
+  const facDay = consolidateDay('2026-12-24', [], undefined, settings);
+  assert.equal(facDay.dayType, 'ponto_facultativo');
+  assert.equal(facDay.isWorkday, false);
+  assert.equal(facDay.expectedMinutes, 0);
+  assert.equal(facDay.balanceMinutes, 0);
+
+  // December 2026 has 23 weekdays total; minus 5 vacation + 2 holiday/facultativo = 16 business days!
+  const month = consolidateMonth(
+    '2026-12',
+    [],
+    {},
+    settings,
+    '2026-12-31',
+    18 * 60,
+  );
+  assert.equal(month.businessDaysTotal, 16);
+  assert.equal(month.sobreavisoFullMonthBudgetMinutes, 16 * 60);
+});

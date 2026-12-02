@@ -22,7 +22,25 @@ export interface PunchRecord {
   note?: string;
 }
 
-export type DayType = 'normal' | 'feriado' | 'ferias' | 'recesso' | 'licenca';
+export type DayType =
+  | 'normal'
+  | 'feriado'
+  | 'ponto_facultativo'
+  | 'ferias'
+  | 'recesso'
+  | 'licenca';
+
+export type AbsenceType = Exclude<DayType, 'normal'>;
+
+export interface ScheduledAbsence {
+  id: string;
+  type: AbsenceType;
+  /** YYYY-MM-DD */
+  startDate: string;
+  /** YYYY-MM-DD (inclusive) */
+  endDate: string;
+  label?: string;
+}
 
 export type AbonoType = 'saude' | 'trabalho';
 
@@ -123,6 +141,8 @@ export interface AppSettings {
   breakEarliestMinutes: number;
   /** Reference month for previousBancoMinutes, e.g. '2026-11' */
   previousBancoMonth: string;
+  /** Pre-configured vacations, leaves, holidays and optional days off */
+  scheduledAbsences: ScheduledAbsence[];
   notifications: NotificationSettings;
   gmail: GmailSyncConfig;
 }

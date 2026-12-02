@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { AddPunchModal } from '../components/AddPunchModal';
 import {
+  ABSENCE_TYPE_META,
   formatClock,
   formatDateBR,
   formatDuration,
@@ -19,6 +20,7 @@ import {
   getWeekdayShortBR,
   REGIME_PRESETS,
 } from '../domain/defaults';
+import { findScheduledAbsenceForDate } from '../domain/epontoEngine';
 import { useApp } from '../state/AppContext';
 import { COLORS, SHADOW } from '../theme';
 
@@ -181,6 +183,29 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
             </Text>
           </Pressable>
         </View>
+
+        {/* Today absence / holiday banner */}
+        {todayConsolidation.dayType !== 'normal' && (() => {
+          const sched = findScheduledAbsenceForDate(todayKey, settings);
+          const meta = ABSENCE_TYPE_META[todayConsolidation.dayType];
+          return (
+            <View style={styles.holidayBanner}>
+              <Ionicons name="calendar" size={19} color={COLORS.primaryDark} />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.holidayBannerTitle}>
+                  Hoje: {meta.label}
+                  {sched?.label && sched.label !== meta.label
+                    ? ` — ${sched.label}`
+                    : ''}
+                </Text>
+                <Text style={styles.holidayBannerSub}>
+                  Sem expediente esperado (00h00). Qualquer batida extra será
+                  contabilizada integralmente.
+                </Text>
+              </View>
+            </View>
+          );
+        })()}
 
         {/* Banner when using sample data / Gmail not configured */}
         {(!gmailConfigured || isSampleSeeded) && (
@@ -726,6 +751,27 @@ const styles = StyleSheet.create({
     color: COLORS.primaryDark,
   },
   setupBannerSub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  holidayBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.infoBg,
+    borderWidth: 1,
+    borderColor: COLORS.infoBorder,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 12,
+  },
+  holidayBannerTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: COLORS.info,
+  },
+  holidayBannerSub: {
     fontSize: 12,
     color: COLORS.textSecondary,
     marginTop: 2,

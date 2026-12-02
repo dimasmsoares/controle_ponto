@@ -13,13 +13,18 @@ import {
   View,
 } from 'react-native';
 import {
+  ABSENCE_TYPE_META,
   applyRegimePreset,
+  countDaysInclusive,
   formatClock,
+  formatDateBR,
   formatMinutesSigned,
+  getNationalHolidaysPreset,
   parseClockToMinutes,
+  parseDateBRToKey,
   REGIME_PRESETS,
 } from '../domain/defaults';
-import { RegimeType } from '../domain/types';
+import { AbsenceType, RegimeType, ScheduledAbsence } from '../domain/types';
 import {
   APPS_SCRIPT_CODE,
   APPS_SCRIPT_STEPS,
@@ -48,6 +53,21 @@ function formatSignedHHMM(minutes: number): string {
   return `${sign}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
+function maskDateBR(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+}
+
+const ABSENCE_TYPES: AbsenceType[] = [
+  'ferias',
+  'licenca',
+  'recesso',
+  'feriado',
+  'ponto_facultativo',
+];
+
 export function SettingsScreen() {
   const {
     settings,
@@ -71,6 +91,106 @@ export function SettingsScreen() {
   const [prevDeficitText, setPrevDeficitText] = useState(
     formatSignedHHMM(settings.previousMonthDeficitMinutes),
   );
+
+  // Scheduled absences / holidays form state
+  const [absType, setAbsType] = useState<AbsenceType>('ferias');
+  const [absStartBR, setAbsStartBR] = useState('');
+  const [absEndBR, setAbsEndBR] = useState('');
+  const [absLabel, setAbsLabel] = useState('');
+
+  const handleAddAbsence = () => {
+    const startKey = parseDateBRToKey(absStartBR);
+    if (!startKey) {
+      Alert.alert(
+        'Data inicial inválida',
+        'Informe a data no formato DD/MM/AAAA (ex.: 25/12/2026).',
+      );
+      return;
+    }
+
+    const isRange = ABSENCE_TYPE_META[absType].isRangeDefault;
+    let endKey = startKey;
+    if (absEndBR.trim().length > 0) {
+      const parsedEnd = parseDateBRToKey(absEndBR);
+      if (!parsedEnd) {
+        Alert.alert(
+          'Data final inválida',
+          'Informe a data final no formato DD/MM/AAAA ou deixe em branco para dia único.',
+        );
+        return;
+      }
+      endKey = parsedEnd;
+    } else if (isRange) {
+      endKey = startKey;
+    }
+
+    if (endKey < startKey) {
+      Alert.alert(
+        'Intervalo inválido',
+        'A data final não pode ser anterior à data inicial.',
+      );
+      return;
+    }
+
+    const newEntry: ScheduledAbsence = {
+      id: `abs_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      type: absType,
+      startDate: startKey,
+      endDate: endKey,
+      label: absLabel.trim() || ABSENCE_TYPE_META[absType].label,
+    };
+
+    updateSettings((prev) => ({
+      ...prev,
+      scheduledAbsences: [...(prev.scheduledAbsences ?? []), newEntry].sort(
+        (a, b) => a.startDate.localeCompare(b.startDate),
+      ),
+    }));
+
+    setAbsStartBR('');
+    setAbsEndBR('');
+    setAbsLabel('');
+  };
+
+  const handleDeleteAbsence = (id: string) => {
+    updateSettings((prev) => ({
+      ...prev,
+      scheduledAbsences: (prev.scheduledAbsences ?? []).filter(
+        (item) => item.id !== id,
+      ),
+    }));
+  };
+
+  const handleLoadNationalHolidays = (year: number) => {
+    const preset = getNationalHolidaysPreset(year);
+    const existing = settings.scheduledAbsences ?? [];
+    const toAdd = preset.filter(
+      (item) =>
+        !existing.some(
+          (e) =>
+            e.startDate === item.startDate &&
+            e.endDate === item.endDate &&
+            e.type === item.type,
+        ),
+    );
+    if (toAdd.length === 0) {
+      Alert.alert(
+        `Feriados ${year}`,
+        `Todos os feriados nacionais de ${year} já estão cadastrados.`,
+      );
+      return;
+    }
+    updateSettings((prev) => ({
+      ...prev,
+      scheduledAbsences: [...(prev.scheduledAbsences ?? []), ...toAdd].sort(
+        (a, b) => a.startDate.localeCompare(b.startDate),
+      ),
+    }));
+    Alert.alert(
+      `Feriados ${year} importados`,
+      `${toAdd.length} feriado(s) / ponto(s) facultativo(s) adicionados.`,
+    );
+  };
 
   useEffect(() => {
     setWinStart(formatClock(settings.workWindow.startMinutes));
@@ -478,6 +598,180 @@ export function SettingsScreen() {
         </Pressable>
       </View>
 
+      {/* Vacations, Leaves, Holidays & Optional Days */}
+      <View style={[styles.card, SHADOW, { marginTop: 14 }]}>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>
+            Férias, Afastamentos e Feriados
+          </Text>
+          <Ionicons name="calendar-outline" size={20} color={COLORS.primary} />
+        </View>
+        <Text style={styles.helperText}>
+          Cadastre previamente férias, licenças, recesso, feriados ou pontos
+          facultativos. Esses dias não cobram jornada nem consomem sobreaviso.
+        </Text>
+
+        {/* Type chips */}
+        <View style={styles.chipWrap}>
+          {ABSENCE_TYPES.map((typeKey) => {
+            const active = absType === typeKey;
+            return (
+              <Pressable
+                key={typeKey}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setAbsType(typeKey)}
+              >
+                <Text
+                  style={[styles.chipText, active && styles.chipTextActive]}
+                >
+                  {ABSENCE_TYPE_META[typeKey].label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={[styles.twoCol, { marginTop: 10 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>
+              {ABSENCE_TYPE_META[absType].isRangeDefault
+                ? 'Data início'
+                : 'Data'}
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={absStartBR}
+              onChangeText={(v) => setAbsStartBR(maskDateBR(v))}
+              placeholder="DD/MM/AAAA"
+              keyboardType="number-pad"
+              maxLength={10}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>
+              {ABSENCE_TYPE_META[absType].isRangeDefault
+                ? 'Data fim'
+                : 'Fim (opcional)'}
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={absEndBR}
+              onChangeText={(v) => setAbsEndBR(maskDateBR(v))}
+              placeholder="DD/MM/AAAA"
+              keyboardType="number-pad"
+              maxLength={10}
+            />
+          </View>
+        </View>
+
+        <View style={{ marginTop: 8 }}>
+          <Text style={styles.label}>Descrição (opcional)</Text>
+          <TextInput
+            style={styles.input}
+            value={absLabel}
+            onChangeText={setAbsLabel}
+            placeholder={
+              absType === 'ferias'
+                ? 'Ex.: Férias 1ª parcela'
+                : absType === 'ponto_facultativo'
+                  ? 'Ex.: Véspera de Natal / Carnaval'
+                  : absType === 'feriado'
+                    ? 'Ex.: Natal / Tiradentes'
+                    : 'Ex.: Licença / Recesso'
+            }
+          />
+        </View>
+
+        <Pressable
+          style={[styles.primaryBtn, { marginTop: 10 }]}
+          onPress={handleAddAbsence}
+        >
+          <Ionicons name="add-circle-outline" size={17} color={COLORS.white} />
+          <Text style={styles.primaryBtnText}>
+            Cadastrar {ABSENCE_TYPE_META[absType].label}
+          </Text>
+        </Pressable>
+
+        {/* Quick national holiday presets */}
+        <View style={styles.btnRow}>
+          <Pressable
+            style={[styles.copyBtn, { flex: 1 }]}
+            onPress={() => handleLoadNationalHolidays(2026)}
+          >
+            <Ionicons name="sparkles-outline" size={14} color={COLORS.primary} />
+            <Text style={styles.copyBtnText}>Feriados 2026</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.copyBtn, { flex: 1 }]}
+            onPress={() => handleLoadNationalHolidays(2027)}
+          >
+            <Ionicons name="sparkles-outline" size={14} color={COLORS.primary} />
+            <Text style={styles.copyBtnText}>Feriados 2027</Text>
+          </Pressable>
+        </View>
+
+        {/* Registered list */}
+        <View style={styles.absList}>
+          {(settings.scheduledAbsences ?? []).length === 0 ? (
+            <Text style={styles.emptyAbsText}>
+              Nenhuma férias, afastamento ou feriado cadastrado ainda.
+            </Text>
+          ) : (
+            (settings.scheduledAbsences ?? []).map((item) => {
+              const meta = ABSENCE_TYPE_META[item.type];
+              const isSingle = item.startDate === item.endDate;
+              const daysCount = countDaysInclusive(item.startDate, item.endDate);
+              return (
+                <View key={item.id} style={styles.absRow}>
+                  <View
+                    style={[
+                      styles.absBadge,
+                      item.type === 'feriado' ||
+                      item.type === 'ponto_facultativo'
+                        ? styles.absBadgeHoliday
+                        : styles.absBadgeLeave,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.absBadgeText,
+                        item.type === 'feriado' ||
+                        item.type === 'ponto_facultativo'
+                          ? { color: COLORS.warning }
+                          : { color: COLORS.primaryDark },
+                      ]}
+                    >
+                      {meta.shortTag}
+                    </Text>
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.absTitle} numberOfLines={1}>
+                      {item.label || meta.label}
+                    </Text>
+                    <Text style={styles.absDates}>
+                      {isSingle
+                        ? formatDateBR(item.startDate)
+                        : `${formatDateBR(item.startDate)} a ${formatDateBR(item.endDate)} (${daysCount} dias)`}{' '}
+                      • {meta.label}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => handleDeleteAbsence(item.id)}
+                    hitSlop={10}
+                  >
+                    <Ionicons
+                      name="trash-outline"
+                      size={18}
+                      color={COLORS.danger}
+                    />
+                  </Pressable>
+                </View>
+              );
+            })
+          )}
+        </View>
+      </View>
+
       {/* Notifications */}
       <View style={[styles.card, SHADOW, { marginTop: 14 }]}>
         <Text style={styles.cardTitle}>Notificações e Alarmes</Text>
@@ -819,5 +1113,77 @@ const styles = StyleSheet.create({
     color: COLORS.danger,
     fontWeight: '700',
     fontSize: 13,
+  },
+  chipWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  chip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 14,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  chipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  chipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+  },
+  chipTextActive: {
+    color: COLORS.white,
+  },
+  absList: {
+    marginTop: 12,
+    gap: 8,
+  },
+  emptyAbsText: {
+    fontSize: 12.5,
+    color: COLORS.textMuted,
+    textAlign: 'center',
+    paddingVertical: 8,
+  },
+  absRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: COLORS.cardAlt,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  absBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 8,
+    minWidth: 44,
+    alignItems: 'center',
+  },
+  absBadgeLeave: {
+    backgroundColor: COLORS.primaryLight,
+  },
+  absBadgeHoliday: {
+    backgroundColor: COLORS.warningBg,
+  },
+  absBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  absTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+    color: COLORS.text,
+  },
+  absDates: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 1,
   },
 });

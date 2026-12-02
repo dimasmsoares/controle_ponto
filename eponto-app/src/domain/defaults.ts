@@ -1,4 +1,4 @@
-import { AppSettings, RegimeType } from './types';
+import { AbsenceType, AppSettings, RegimeType, ScheduledAbsence } from './types';
 
 export function pad2(n: number): string {
   return n < 10 ? `0${n}` : `${n}`;
@@ -54,6 +54,81 @@ export function formatMinutesSigned(minutes: number): string {
 export function formatDateBR(dateKey: string): string {
   const [y, m, d] = dateKey.split('-');
   return `${d}/${m}/${y}`;
+}
+
+/**
+ * Parses DD/MM/AAAA into YYYY-MM-DD (validating real calendar dates).
+ */
+export function parseDateBRToKey(input: string): string | null {
+  const match = input.trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (!match) return null;
+  const d = Number(match[1]);
+  const m = Number(match[2]);
+  const y = Number(match[3]);
+  if (y < 2015 || y > 2100 || m < 1 || m > 12) return null;
+  const maxDay = new Date(y, m, 0).getDate();
+  if (d < 1 || d > maxDay) return null;
+  return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+
+export function countDaysInclusive(startKey: string, endKey: string): number {
+  const s = parseDateKey(startKey);
+  const e = parseDateKey(endKey);
+  const diff = Math.round((e.getTime() - s.getTime()) / (24 * 60 * 60 * 1000));
+  return diff >= 0 ? diff + 1 : 0;
+}
+
+export const ABSENCE_TYPE_META: Record<
+  AbsenceType,
+  { label: string; shortTag: string; isRangeDefault: boolean }
+> = {
+  ferias: { label: 'Férias', shortTag: 'FÉR', isRangeDefault: true },
+  licenca: { label: 'Afastamento / Licença', shortTag: 'AFAS', isRangeDefault: true },
+  recesso: { label: 'Recesso', shortTag: 'REC', isRangeDefault: true },
+  feriado: { label: 'Feriado', shortTag: 'FER', isRangeDefault: false },
+  ponto_facultativo: {
+    label: 'Ponto Facultativo',
+    shortTag: 'FAC',
+    isRangeDefault: false,
+  },
+};
+
+/**
+ * Standard Brazilian national holidays + common Federal/DF optional days for 2026 & 2027.
+ */
+export function getNationalHolidaysPreset(year: number): ScheduledAbsence[] {
+  if (year === 2027) {
+    return [
+      { id: 'nat_2027_0101', type: 'feriado', startDate: '2027-01-01', endDate: '2027-01-01', label: 'Confraternização Universal' },
+      { id: 'nat_2027_0208', type: 'ponto_facultativo', startDate: '2027-02-08', endDate: '2027-02-09', label: 'Carnaval' },
+      { id: 'nat_2027_0326', type: 'feriado', startDate: '2027-03-26', endDate: '2027-03-26', label: 'Sexta-Feira Santa' },
+      { id: 'nat_2027_0421', type: 'feriado', startDate: '2027-04-21', endDate: '2027-04-21', label: 'Tiradentes' },
+      { id: 'nat_2027_0501', type: 'feriado', startDate: '2027-05-01', endDate: '2027-05-01', label: 'Dia do Trabalho' },
+      { id: 'nat_2027_0527', type: 'ponto_facultativo', startDate: '2027-05-27', endDate: '2027-05-27', label: 'Corpus Christi' },
+      { id: 'nat_2027_0907', type: 'feriado', startDate: '2027-09-07', endDate: '2027-09-07', label: 'Independência do Brasil' },
+      { id: 'nat_2027_1012', type: 'feriado', startDate: '2027-10-12', endDate: '2027-10-12', label: 'N. Sra. Aparecida' },
+      { id: 'nat_2027_1028', type: 'ponto_facultativo', startDate: '2027-10-28', endDate: '2027-10-28', label: 'Dia do Servidor Público' },
+      { id: 'nat_2027_1102', type: 'feriado', startDate: '2027-11-02', endDate: '2027-11-02', label: 'Finados' },
+      { id: 'nat_2027_1115', type: 'feriado', startDate: '2027-11-15', endDate: '2027-11-15', label: 'Proclamação da República' },
+      { id: 'nat_2027_1120', type: 'feriado', startDate: '2027-11-20', endDate: '2027-11-20', label: 'Dia da Consciência Negra' },
+      { id: 'nat_2027_1225', type: 'feriado', startDate: '2027-12-25', endDate: '2027-12-25', label: 'Natal' },
+    ];
+  }
+  return [
+    { id: 'nat_2026_0101', type: 'feriado', startDate: '2026-01-01', endDate: '2026-01-01', label: 'Confraternização Universal' },
+    { id: 'nat_2026_0216', type: 'ponto_facultativo', startDate: '2026-02-16', endDate: '2026-02-17', label: 'Carnaval' },
+    { id: 'nat_2026_0403', type: 'feriado', startDate: '2026-04-03', endDate: '2026-04-03', label: 'Sexta-Feira Santa' },
+    { id: 'nat_2026_0421', type: 'feriado', startDate: '2026-04-21', endDate: '2026-04-21', label: 'Tiradentes' },
+    { id: 'nat_2026_0501', type: 'feriado', startDate: '2026-05-01', endDate: '2026-05-01', label: 'Dia do Trabalho' },
+    { id: 'nat_2026_0604', type: 'ponto_facultativo', startDate: '2026-06-04', endDate: '2026-06-04', label: 'Corpus Christi' },
+    { id: 'nat_2026_0907', type: 'feriado', startDate: '2026-09-07', endDate: '2026-09-07', label: 'Independência do Brasil' },
+    { id: 'nat_2026_1012', type: 'feriado', startDate: '2026-10-12', endDate: '2026-10-12', label: 'N. Sra. Aparecida' },
+    { id: 'nat_2026_1028', type: 'ponto_facultativo', startDate: '2026-10-28', endDate: '2026-10-28', label: 'Dia do Servidor Público' },
+    { id: 'nat_2026_1102', type: 'feriado', startDate: '2026-11-02', endDate: '2026-11-02', label: 'Finados' },
+    { id: 'nat_2026_1115', type: 'feriado', startDate: '2026-11-15', endDate: '2026-11-15', label: 'Proclamação da República' },
+    { id: 'nat_2026_1120', type: 'feriado', startDate: '2026-11-20', endDate: '2026-11-20', label: 'Dia da Consciência Negra' },
+    { id: 'nat_2026_1225', type: 'feriado', startDate: '2026-12-25', endDate: '2026-12-25', label: 'Natal' },
+  ];
 }
 
 export function getWeekdayShortBR(dateKey: string): string {
@@ -189,6 +264,7 @@ export function createDefaultSettings(referenceDate = new Date()): AppSettings {
     breakMinMinutes: 30, // 30 min (Q&A 1.2)
     breakEarliestMinutes: 10 * 60, // 10:00 (Q&A 1.3a)
     previousBancoMonth: getPreviousMonthKey(referenceDate),
+    scheduledAbsences: [],
     notifications: {
       enabled: true,
       breakComplete30m: true,
