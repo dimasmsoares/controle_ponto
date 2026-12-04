@@ -73,8 +73,14 @@ export interface WorkWindow {
   endMinutes: number;
 }
 
+export type AlarmStyle = 'alarm_loud' | 'vibrate_strong' | 'gentle';
+
 export interface NotificationSettings {
   enabled: boolean;
+  /** Loud alarm chime + strong vibration, strong vibrate-only, or gentle */
+  alarmStyle: AlarmStyle;
+  /** Repeat critical alarms 3x (every 20s) until dismissed on phone or Galaxy Watch */
+  insistentRepeat: boolean;
   /** Warn when 30-min mandatory break completes */
   breakComplete30m: boolean;
   /** Warn N minutes before hitting 7h10 continuous work without break */

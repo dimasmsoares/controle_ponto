@@ -24,13 +24,21 @@ import {
   parseDateBRToKey,
   REGIME_PRESETS,
 } from '../domain/defaults';
-import { AbsenceType, RegimeType, ScheduledAbsence } from '../domain/types';
+import {
+  AbsenceType,
+  AlarmStyle,
+  RegimeType,
+  ScheduledAbsence,
+} from '../domain/types';
 import {
   APPS_SCRIPT_CODE,
   APPS_SCRIPT_STEPS,
   OUTLOOK_RULE_STEPS,
 } from '../services/appsScriptTemplate';
-import { sendTestNotification } from '../services/notifications';
+import {
+  openGalaxyWearableSettings,
+  sendTestNotification,
+} from '../services/notifications';
 import { useApp } from '../state/AppContext';
 import { COLORS, SHADOW } from '../theme';
 
@@ -251,15 +259,29 @@ export function SettingsScreen() {
   };
 
   const handleTestNotification = async () => {
-    const ok = await sendTestNotification();
+    const ok = await sendTestNotification(settings);
     if (!ok) {
       Alert.alert(
         'Permissão necessária',
         'Permita notificações para o app nas configurações do celular.',
       );
     } else {
-      Alert.alert('Agendada!', 'Uma notificação de teste chegará em 2 segundos.');
+      Alert.alert(
+        'Alarme agendado (3s)!',
+        'Bloqueie a tela ou aguarde 3 segundos para testar o toque de alarme + vibração forte no celular e no Galaxy Watch.',
+      );
     }
+  };
+
+  const handleOpenGalaxyWatch = async () => {
+    const opened = await openGalaxyWearableSettings();
+    if (opened === 'wearable') {
+      return;
+    }
+    Alert.alert(
+      'Configurações abertas',
+      'Ative as notificações do Meu e-Ponto (e no app Galaxy Wearable, ative "Meu e-Ponto" em Notificações de aplicativos).',
+    );
   };
 
   const handleClear = () => {
@@ -772,13 +794,16 @@ export function SettingsScreen() {
         </View>
       </View>
 
-      {/* Notifications */}
+      {/* Notifications & Galaxy Watch Alarms */}
       <View style={[styles.card, SHADOW, { marginTop: 14 }]}>
-        <Text style={styles.cardTitle}>Notificações e Alarmes</Text>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>Alarmes & Galaxy Watch</Text>
+          <Ionicons name="watch-outline" size={20} color={COLORS.primary} />
+        </View>
 
         <View style={styles.switchRow}>
           <Text style={[styles.switchLabel, { fontWeight: '700' }]}>
-            Ativar notificações locais
+            Ativar alarmes do app
           </Text>
           <Switch
             value={settings.notifications.enabled}
@@ -786,6 +811,57 @@ export function SettingsScreen() {
               updateSettings((p) => ({
                 ...p,
                 notifications: { ...p.notifications, enabled: v },
+              }))
+            }
+            trackColor={{ true: COLORS.primary }}
+          />
+        </View>
+
+        <Text style={[styles.label, { marginTop: 8, marginBottom: 6 }]}>
+          Estilo do alarme (Celular + Watch)
+        </Text>
+        <View style={styles.chipWrap}>
+          {(
+            [
+              { key: 'alarm_loud', label: 'Som Alarme + Vibrar Forte' },
+              { key: 'vibrate_strong', label: 'Só Vibrar Forte' },
+              { key: 'gentle', label: 'Suave' },
+            ] as Array<{ key: AlarmStyle; label: string }>
+          ).map((opt) => {
+            const active =
+              (settings.notifications.alarmStyle ?? 'alarm_loud') === opt.key;
+            return (
+              <Pressable
+                key={opt.key}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() =>
+                  updateSettings((p) => ({
+                    ...p,
+                    notifications: { ...p.notifications, alarmStyle: opt.key },
+                  }))
+                }
+              >
+                <Text
+                  style={[styles.chipText, active && styles.chipTextActive]}
+                >
+                  {opt.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={[styles.switchRow, { marginTop: 8 }]}>
+          <Text style={styles.switchLabel}>
+            Alarme insistente (repete 3× a cada 20s até dispensar no celular ou
+            no Watch)
+          </Text>
+          <Switch
+            value={settings.notifications.insistentRepeat !== false}
+            onValueChange={(v) =>
+              updateSettings((p) => ({
+                ...p,
+                notifications: { ...p.notifications, insistentRepeat: v },
               }))
             }
             trackColor={{ true: COLORS.primary }}
@@ -827,7 +903,7 @@ export function SettingsScreen() {
         {settings.sobreavisoEnabled && (
           <View style={styles.switchRow}>
             <Text style={styles.switchLabel}>
-              Aviso ao atingir meta de 7h00 (sobreaviso)
+              Aviso ao atingir meta de 7h00 (presencial)
             </Text>
             <Switch
               value={settings.notifications.target7h00}
@@ -844,7 +920,7 @@ export function SettingsScreen() {
 
         <View style={styles.switchRow}>
           <Text style={styles.switchLabel}>
-            Aviso ao completar jornada integral (8h00)
+            Aviso ao completar 8h00 presenciais
           </Text>
           <Switch
             value={settings.notifications.targetFullDay}
@@ -875,16 +951,44 @@ export function SettingsScreen() {
         </View>
 
         <Pressable
-          style={[styles.copyBtn, { marginTop: 10 }]}
+          style={[styles.primaryBtn, { marginTop: 10 }]}
           onPress={handleTestNotification}
         >
-          <Ionicons
-            name="notifications-outline"
-            size={16}
-            color={COLORS.primary}
-          />
-          <Text style={styles.copyBtnText}>Testar Notificação (em 2s)</Text>
+          <Ionicons name="alarm-outline" size={17} color={COLORS.white} />
+          <Text style={styles.primaryBtnText}>
+            Testar Alarme (Celular + Watch em 3s)
+          </Text>
         </Pressable>
+
+        {/* Galaxy Watch Guide Box */}
+        <View style={styles.watchGuideBox}>
+          <Text style={styles.guideHeading}>
+            ⌚ Como receber o alarme no Galaxy Watch
+          </Text>
+          <Text style={styles.guideStep}>
+            1. Abra o app <Text style={{ fontWeight: '700' }}>Galaxy Wearable</Text>{' '}
+            → Configurações do relógio → Notificações → Notificações de
+            aplicativos → ative <Text style={{ fontWeight: '700' }}>Meu e-Ponto</Text>.
+          </Text>
+          <Text style={styles.guideStep}>
+            2. Em "Mostrar notificações do telefone no relógio", escolha{' '}
+            <Text style={{ fontWeight: '700' }}>
+              Mostrar alertas mesmo quando o telefone estiver em uso
+            </Text>
+            . Os botões "OK, entendi" e "Adiar 5 min" aparecem direto no pulso!
+          </Text>
+          <Text style={styles.guideStep}>
+            3. Dica extra: na aba <Text style={{ fontWeight: '700' }}>Hoje</Text>,
+            toque no ícone ⏰ em qualquer horário de saída para enviar direto ao{' '}
+            <Text style={{ fontWeight: '700' }}>Relógio Samsung</Text> (toca em
+            tela cheia no Galaxy Watch!).
+          </Text>
+
+          <Pressable style={styles.copyBtn} onPress={handleOpenGalaxyWatch}>
+            <Ionicons name="watch-outline" size={16} color={COLORS.primary} />
+            <Text style={styles.copyBtnText}>Abrir Galaxy Wearable</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Data / Demo Controls */}
@@ -1185,5 +1289,13 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: COLORS.textSecondary,
     marginTop: 1,
+  },
+  watchGuideBox: {
+    marginTop: 14,
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
   },
 });

@@ -3,6 +3,7 @@ import React, { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -21,6 +22,7 @@ import {
   REGIME_PRESETS,
 } from '../domain/defaults';
 import { findScheduledAbsenceForDate } from '../domain/epontoEngine';
+import { createNativeClockAlarm } from '../services/notifications';
 import { useApp } from '../state/AppContext';
 import { COLORS, SHADOW } from '../theme';
 
@@ -78,6 +80,16 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Excluir', style: 'destructive', onPress: () => deletePunch(id) },
     ]);
+  };
+
+  const handleSetWatchClockAlarm = async (minutes: number, label: string) => {
+    const ok = await createNativeClockAlarm(minutes, label);
+    if (!ok) {
+      Alert.alert(
+        'Despertador nativo',
+        'Disponível no Android (abre o Relógio Samsung já preenchido para tocar também no Galaxy Watch).',
+      );
+    }
   };
 
   const stateBadge = (() => {
@@ -387,6 +399,31 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
                     Válido apenas a partir das{' '}
                     {formatClock(settings.breakEarliestMinutes)} (Q&A 1.3a).
                   </Text>
+                  {Platform.OS === 'android' && (
+                    <Pressable
+                      style={styles.watchAlarmBtn}
+                      onPress={() =>
+                        handleSetWatchClockAlarm(
+                          livePredictions.breakReadyAtMinutes!,
+                          'Meu e-Ponto: 30 min de intervalo concluídos!',
+                        )
+                      }
+                    >
+                      <Ionicons
+                        name="alarm-outline"
+                        size={14}
+                        color={COLORS.warning}
+                      />
+                      <Text
+                        style={[
+                          styles.watchAlarmBtnText,
+                          { color: COLORS.warning },
+                        ]}
+                      >
+                        Criar despertador p/ {formatClock(livePredictions.breakReadyAtMinutes)} (Celular + Watch)
+                      </Text>
+                    </Pressable>
+                  )}
                 </>
               )}
             </View>
@@ -417,14 +454,34 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
               {settings.sobreavisoEnabled &&
                 livePredictions.exitFor7h00AtMinutes !== undefined && (
                   <View style={[styles.predCard, SHADOW]}>
-                    <Text style={styles.predLabel}>
-                      Meta{' '}
-                      {formatDuration(
-                        settings.dailyExpectedMinutes -
-                          settings.sobreavisoDailyMinutes,
-                      )}{' '}
-                      (Presencial)
-                    </Text>
+                    <View style={styles.predTopRow}>
+                      <Text style={[styles.predLabel, { flex: 1 }]}>
+                        Meta{' '}
+                        {formatDuration(
+                          settings.dailyExpectedMinutes -
+                            settings.sobreavisoDailyMinutes,
+                        )}{' '}
+                        (Presencial)
+                      </Text>
+                      {Platform.OS === 'android' && (
+                        <Pressable
+                          style={styles.miniAlarmIcon}
+                          hitSlop={8}
+                          onPress={() =>
+                            handleSetWatchClockAlarm(
+                              livePredictions.exitFor7h00AtMinutes!,
+                              'Meu e-Ponto: Hora de sair (Meta 7h00)!',
+                            )
+                          }
+                        >
+                          <Ionicons
+                            name="alarm-outline"
+                            size={16}
+                            color={COLORS.primary}
+                          />
+                        </Pressable>
+                      )}
+                    </View>
                     <Text style={[styles.predClock, { color: COLORS.primary }]}>
                       {formatClock(livePredictions.exitFor7h00AtMinutes)}
                     </Text>
@@ -444,15 +501,43 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
                       SHADOW,
                     ]}
                   >
-                    <Text style={[styles.predLabel, { color: COLORS.warning }]}>
-                      Limite sem pausa (7h10)
-                    </Text>
+                    <View style={styles.predTopRow}>
+                      <Text
+                        style={[
+                          styles.predLabel,
+                          { color: COLORS.warning, flex: 1 },
+                        ]}
+                      >
+                        Limite sem pausa (7h10)
+                      </Text>
+                      {Platform.OS === 'android' && (
+                        <Pressable
+                          style={styles.miniAlarmIconAmber}
+                          hitSlop={8}
+                          onPress={() =>
+                            handleSetWatchClockAlarm(
+                              Math.max(
+                                0,
+                                livePredictions.limit7h10AtMinutes! - 10,
+                              ),
+                              `Meu e-Ponto: Limite 7h10 sem pausa às ${formatClock(livePredictions.limit7h10AtMinutes!)}!`,
+                            )
+                          }
+                        >
+                          <Ionicons
+                            name="alarm-outline"
+                            size={16}
+                            color={COLORS.warning}
+                          />
+                        </Pressable>
+                      )}
+                    </View>
                     <Text style={[styles.predClock, { color: COLORS.warning }]}>
                       {formatClock(livePredictions.limit7h10AtMinutes)}
                     </Text>
                     <Text style={styles.predSub}>
                       {settings.sobreavisoEnabled &&
-                      settings.sobreavisoAlwaysCredited
+                      settings.sobreavisoAlwaysCredited !== false
                         ? '+10m no banco • após exige pausa ≥30m'
                         : 'Após isso exige pausa ≥30m!'}
                     </Text>
@@ -461,12 +546,32 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
 
               {livePredictions.exitForFullDayAtMinutes !== undefined && (
                 <View style={[styles.predCard, SHADOW]}>
-                  <Text style={styles.predLabel}>
-                    {settings.sobreavisoEnabled &&
-                    settings.sobreavisoAlwaysCredited
-                      ? `+${formatDuration(settings.sobreavisoDailyMinutes)} Banco (${formatDuration(settings.dailyExpectedMinutes)} pres.)`
-                      : `Jornada ${formatDuration(settings.dailyExpectedMinutes)} (Integral)`}
-                  </Text>
+                  <View style={styles.predTopRow}>
+                    <Text style={[styles.predLabel, { flex: 1 }]}>
+                      {settings.sobreavisoEnabled &&
+                      settings.sobreavisoAlwaysCredited !== false
+                        ? `+${formatDuration(settings.sobreavisoDailyMinutes)} Banco (${formatDuration(settings.dailyExpectedMinutes)} pres.)`
+                        : `Jornada ${formatDuration(settings.dailyExpectedMinutes)} (Integral)`}
+                    </Text>
+                    {Platform.OS === 'android' && (
+                      <Pressable
+                        style={styles.miniAlarmIcon}
+                        hitSlop={8}
+                        onPress={() =>
+                          handleSetWatchClockAlarm(
+                            livePredictions.exitForFullDayAtMinutes!,
+                            `Meu e-Ponto: Jornada ${formatDuration(settings.dailyExpectedMinutes)} concluída!`,
+                          )
+                        }
+                      >
+                        <Ionicons
+                          name="alarm-outline"
+                          size={16}
+                          color={COLORS.success}
+                        />
+                      </Pressable>
+                    )}
+                  </View>
                   <Text style={[styles.predClock, { color: COLORS.success }]}>
                     {formatClock(livePredictions.exitForFullDayAtMinutes)}
                   </Text>
@@ -474,7 +579,7 @@ export function TodayScreen({ onOpenSettings }: TodayScreenProps) {
                     {livePredictions.exitForFullDayAssumesFutureBreak
                       ? 'Inclui +30 min de pausa futura'
                       : settings.sobreavisoEnabled &&
-                          settings.sobreavisoAlwaysCredited
+                          settings.sobreavisoAlwaysCredited !== false
                         ? 'Gera +1h00 no banco de horas'
                         : 'Sem usar sobreaviso'}
                   </Text>
@@ -952,6 +1057,45 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFBEB',
     borderWidth: 1,
     borderColor: COLORS.warningBorder,
+  },
+  predTopRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  miniAlarmIcon: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: COLORS.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniAlarmIconAmber: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    backgroundColor: '#FEF3C7',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  watchAlarmBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.warningBorder,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    alignSelf: 'flex-start',
+  },
+  watchAlarmBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
   },
   predLabel: {
     fontSize: 12,

@@ -267,6 +267,8 @@ export function createDefaultSettings(referenceDate = new Date()): AppSettings {
     scheduledAbsences: [],
     notifications: {
       enabled: true,
+      alarmStyle: 'alarm_loud',
+      insistentRepeat: true,
       breakComplete30m: true,
       before7h10Warning: true,
       before7h10Minutes: 15,
