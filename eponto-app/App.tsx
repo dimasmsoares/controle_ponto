@@ -20,6 +20,7 @@ import {
 } from './src/components/ActiveAlarmModal';
 import { BankScreen } from './src/screens/BankScreen';
 import { CalendarScreen } from './src/screens/CalendarScreen';
+import { RemunerationScreen } from './src/screens/RemunerationScreen';
 import { SettingsScreen } from './src/screens/SettingsScreen';
 import { TodayScreen } from './src/screens/TodayScreen';
 import {
@@ -31,7 +32,7 @@ import {
 import { AppProvider, useApp } from './src/state/AppContext';
 import { COLORS } from './src/theme';
 
-type TabKey = 'today' | 'calendar' | 'bank' | 'settings';
+type TabKey = 'today' | 'calendar' | 'bank' | 'salary' | 'settings';
 
 const TABS: Array<{
   key: TabKey;
@@ -51,6 +52,12 @@ const TABS: Array<{
     label: 'Banco',
     icon: 'wallet-outline',
     iconActive: 'wallet',
+  },
+  {
+    key: 'salary',
+    label: 'Salário',
+    icon: 'cash-outline',
+    iconActive: 'cash',
   },
   {
     key: 'settings',
@@ -148,6 +155,7 @@ function MainShell() {
         )}
         {activeTab === 'calendar' && <CalendarScreen />}
         {activeTab === 'bank' && <BankScreen />}
+        {activeTab === 'salary' && <RemunerationScreen />}
         {activeTab === 'settings' && <SettingsScreen />}
       </View>
 
