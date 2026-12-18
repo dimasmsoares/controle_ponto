@@ -1,6 +1,8 @@
 import {
   CareerRole,
   FcLevel,
+  Pl6339Stage,
+  Pl6339StageInfo,
   RemunerationSimulatorInput,
 } from './remunerationTypes';
 
@@ -59,6 +61,115 @@ export const FC_VALUES_2026: Record<FcLevel, { label: string; valor: number }> =
   'CNE-09': { label: 'CNE-09 (Efetivo)', valor: 5063.35 },
   'CNE-07': { label: 'CNE-07 (Efetivo)', valor: 9692.68 },
 };
+
+/**
+ * Projeto de Lei nº 6.339/2026 (Apresentação: 16/12/2026 - Mesa)
+ * Anexo Único — Tabela V (Vigência a partir de 01/02/2027)
+ * Art. 2º: Aplica-se o § 2º do art. 8º da Lei nº 12.777/2012 (55% vencimento + 100% representação mensal)
+ * sendo a representação mensal igual ao vencimento (Art. 2º § 1º), logo retribuição FC = 1,55 × vencimento CD.
+ * Correlação Art. 2º: FC-1=CD-07, FC-2=CD-10, FC-3=CD-13, FC-4=CD-15, FC-5=CD-17, FC-6=CD-20.
+ */
+export const PL6339_FC_CORRELATION: Record<
+  FcLevel,
+  { cdLevel: string | null; vencimentoTabelaV2027: number }
+> = {
+  NONE: { cdLevel: null, vencimentoTabelaV2027: 0 },
+  'FC-1': { cdLevel: 'CD-07', vencimentoTabelaV2027: 5201.37 },
+  'FC-2': { cdLevel: 'CD-10', vencimentoTabelaV2027: 6925.52 },
+  'FC-3': { cdLevel: 'CD-13', vencimentoTabelaV2027: 9799.12 },
+  'FC-4': { cdLevel: 'CD-15', vencimentoTabelaV2027: 12097.99 },
+  'FC-5': { cdLevel: 'CD-17', vencimentoTabelaV2027: 14396.87 },
+  'FC-6': { cdLevel: 'CD-20', vencimentoTabelaV2027: 17845.18 },
+  'CNE-09': { cdLevel: 'CD-07', vencimentoTabelaV2027: 5201.37 },
+  'CNE-07': { cdLevel: 'CD-13', vencimentoTabelaV2027: 9799.12 },
+};
+
+/** Fator de retribuição FC sobre vencimento CD (55% venc. + 100% rep. mensal = 1,55) */
+export const PL6339_FC_VENCIMENTO_RATIO = 0.55;
+export const PL6339_FC_REPRESENTACAO_RATIO = 1.0;
+
+/** Parcela anual cumulativa prevista no Art. 1º do PL nº 6.339/2026 */
+export const PL6339_ANNUAL_STEP_RATE = 0.05;
+
+export const PL6339_STAGES: Pl6339StageInfo[] = [
+  {
+    stage: 'none',
+    year: 2026,
+    shortLabel: 'Atual 2026',
+    chipSubLabel: 'Lei 15.349',
+    title: 'Vigente (Lei 15.349/2026)',
+    effectiveLabel: 'Vigência atual (2026)',
+    careerSteps: 0,
+    useTabelaV: false,
+    tabelaVSteps: 0,
+    careerPercentLabel: 'Base 2026',
+    fcPercentLabel: 'Anexo IV atual',
+  },
+  {
+    stage: '2027',
+    year: 2027,
+    shortLabel: '2027',
+    chipSubLabel: '+5% / Tab. V',
+    title: 'PL 6339/2026 — 1ª Parcela (2027)',
+    effectiveLabel: 'Publicação (+5%) • FCs Tab. V em 01/02/2027',
+    careerSteps: 1,
+    useTabelaV: true,
+    tabelaVSteps: 0,
+    careerPercentLabel: '+5,00%',
+    fcPercentLabel: 'Nova Tab. V (Fev/27)',
+  },
+  {
+    stage: '2028',
+    year: 2028,
+    shortLabel: '2028',
+    chipSubLabel: '+10,25%',
+    title: 'PL 6339/2026 — 2ª Parcela (Jan/2028)',
+    effectiveLabel: 'A partir de 01/01/2028 (Art. 1º, II)',
+    careerSteps: 2,
+    useTabelaV: true,
+    tabelaVSteps: 1,
+    careerPercentLabel: '+10,25%',
+    fcPercentLabel: 'Tab. V +5,00%',
+  },
+  {
+    stage: '2029',
+    year: 2029,
+    shortLabel: '2029',
+    chipSubLabel: '+15,76%',
+    title: 'PL 6339/2026 — 3ª Parcela (Jan/2029)',
+    effectiveLabel: 'A partir de 01/01/2029 (Art. 1º, III)',
+    careerSteps: 3,
+    useTabelaV: true,
+    tabelaVSteps: 2,
+    careerPercentLabel: '+15,76%',
+    fcPercentLabel: 'Tab. V +10,25%',
+  },
+  {
+    stage: '2030',
+    year: 2030,
+    shortLabel: '2030',
+    chipSubLabel: '+21,55%',
+    title: 'PL 6339/2026 — 4ª Parcela (Jan/2030)',
+    effectiveLabel: 'A partir de 01/01/2030 (Art. 1º, IV)',
+    careerSteps: 4,
+    useTabelaV: true,
+    tabelaVSteps: 3,
+    careerPercentLabel: '+21,55%',
+    fcPercentLabel: 'Tab. V +15,76%',
+  },
+];
+
+export function getPl6339StageInfo(stage: Pl6339Stage | undefined): Pl6339StageInfo {
+  return PL6339_STAGES.find((s) => s.stage === stage) ?? PL6339_STAGES[0];
+}
+
+export function getPl6339StageForYear(year: number): Pl6339Stage {
+  if (year <= 2026) return 'none';
+  if (year === 2027) return '2027';
+  if (year === 2028) return '2028';
+  if (year === 2029) return '2029';
+  return '2030';
+}
 
 /** Teto Constitucional (Subsídio Ministro STF vigente em 2026) */
 export const TETO_CONSTITUCIONAL_2026 = 46366.19;
@@ -121,6 +232,7 @@ export function createDefaultSimulatorInput(): RemunerationSimulatorInput {
     auxilios: 3225.36,
     outrasEventuais: 0,
     abonoPermanencia: false,
+    pl6339Stage: 'none',
     reajustePercent: 0,
     monthKind: 'normal',
     tetoConstitucional: TETO_CONSTITUCIONAL_2026,

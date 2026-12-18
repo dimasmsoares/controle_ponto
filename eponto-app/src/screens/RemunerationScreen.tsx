@@ -15,6 +15,7 @@ import {
 import { pad2 } from '../domain/defaults';
 import { calculateProSaudeMonthly } from '../domain/proSaude';
 import {
+  buildPl6339Timeline,
   buildProgressionProjection,
   formatBRL,
   getCargoPadraoInfo,
@@ -26,6 +27,9 @@ import { useApp } from '../state/AppContext';
 import {
   createDefaultSimulatorInput,
   FC_VALUES_2026,
+  getPl6339StageInfo,
+  PL6339_FC_CORRELATION,
+  PL6339_STAGES,
   TETO_CONSTITUCIONAL_2026,
 } from '../domain/remunerationTables';
 import {
@@ -104,6 +108,8 @@ export function RemunerationScreen() {
   const [auxiliosText, setAuxiliosText] = useState('3225,36');
   const [eventuaisText, setEventuaisText] = useState('0,00');
   const [tetoText, setTetoText] = useState('46366,19');
+  const [plIncludeProgression, setPlIncludeProgression] = useState(false);
+  const [projIncludePl6339, setProjIncludePl6339] = useState(true);
 
   useEffect(() => {
     loadRemunerationState().then((s) => {
@@ -296,38 +302,75 @@ export function RemunerationScreen() {
   }, [yearRecords]);
 
   // Simulator derived calculations
+  const plStageInfo = useMemo(
+    () => getPl6339StageInfo(state.simulator.pl6339Stage),
+    [state.simulator.pl6339Stage],
+  );
   const simResult = useMemo(
     () => simulateRemuneration(state.simulator),
     [state.simulator],
   );
+  const simBaseline2026 = useMemo(
+    () =>
+      simulateRemuneration({
+        ...state.simulator,
+        pl6339Stage: 'none',
+      }),
+    [state.simulator],
+  );
+  const simDateKeyForProSaude = useMemo(() => {
+    const [, curMonth, curDay] = todayKey.split('-').map(Number);
+    const refYear = plStageInfo.stage === 'none' ? Number(todayKey.slice(0, 4)) : plStageInfo.year;
+    return `${refYear}-${pad2(curMonth)}-${pad2(Math.min(28, curDay))}`;
+  }, [todayKey, plStageInfo]);
   const proSaudeToday = useMemo(
-    () => calculateProSaudeMonthly(settings.proSaude, todayKey),
-    [settings.proSaude, todayKey],
+    () => calculateProSaudeMonthly(settings.proSaude, simDateKeyForProSaude),
+    [settings.proSaude, simDateKeyForProSaude],
   );
   const simLiquidoEmConta = useMemo(
     () => round2(simResult.totalRecebidoComAuxilios - proSaudeToday.totalMonthly),
     [simResult.totalRecebidoComAuxilios, proSaudeToday.totalMonthly],
   );
+  const simDeltaLiquidoVs2026 = useMemo(
+    () => round2(simResult.liquidoAposDescontos - simBaseline2026.liquidoAposDescontos),
+    [simResult.liquidoAposDescontos, simBaseline2026.liquidoAposDescontos],
+  );
   const padraoInfo = useMemo(
     () => getCargoPadraoInfo(state.simulator.cargo, state.simulator.padrao),
     [state.simulator.cargo, state.simulator.padrao],
   );
-  const progressionRows = useMemo(() => {
-    const base = buildProgressionProjection(state.simulator);
-    const [curYear, curMonth, curDay] = todayKey.split('-').map(Number);
+  const pl6339TimelineRows = useMemo(() => {
+    const base = buildPl6339Timeline(state.simulator, plIncludeProgression);
+    const [, curMonth, curDay] = todayKey.split('-').map(Number);
     return base.map((row) => {
-      const yearsAhead = row.padrao - state.simulator.padrao;
-      const futureDateKey = `${curYear + yearsAhead}-${pad2(curMonth)}-${pad2(Math.min(28, curDay))}`;
-      const ps = calculateProSaudeMonthly(settings.proSaude, futureDateKey);
+      const dateKey = `${row.year}-${pad2(curMonth)}-${pad2(Math.min(28, curDay))}`;
+      const ps = calculateProSaudeMonthly(settings.proSaude, dateKey);
       return {
         ...row,
-        futureYear: curYear + yearsAhead,
         proSaudeMonthly: ps.totalMonthly,
         titularAge: ps.titularAge,
         liquidoEmConta: round2(row.totalComAuxilios - ps.totalMonthly),
       };
     });
-  }, [state.simulator, settings.proSaude, todayKey]);
+  }, [state.simulator, plIncludeProgression, settings.proSaude, todayKey]);
+  const progressionRows = useMemo(() => {
+    const [curYear, curMonth, curDay] = todayKey.split('-').map(Number);
+    const base = buildProgressionProjection(state.simulator, {
+      applyPl6339ByYear: projIncludePl6339,
+      startYear: curYear,
+    });
+    return base.map((row) => {
+      const futureDateKey = `${row.year}-${pad2(curMonth)}-${pad2(Math.min(28, curDay))}`;
+      const ps = calculateProSaudeMonthly(settings.proSaude, futureDateKey);
+      return {
+        ...row,
+        futureYear: row.year,
+        proSaudeMonthly: ps.totalMonthly,
+        titularAge: ps.titularAge,
+        liquidoEmConta: round2(row.totalComAuxilios - ps.totalMonthly),
+      };
+    });
+  }, [state.simulator, projIncludePl6339, settings.proSaude, todayKey]);
   const gdaeScenarios = useMemo(() => {
     const base = simulateRemuneration({ ...state.simulator, monthKind: 'normal' });
     return [40, 60, 80, 100].map((pct) => {
@@ -678,7 +721,9 @@ export function RemunerationScreen() {
           <View style={[styles.heroCard, SHADOW]}>
             <View style={styles.rowBetween}>
               <Text style={styles.heroKicker}>
-                SIMULAÇÃO • LEI Nº 15.349/2026
+                {plStageInfo.stage === 'none'
+                  ? 'SIMULAÇÃO • LEI Nº 15.349/2026'
+                  : `SIMULAÇÃO • PL 6339/2026 (${plStageInfo.year} • ${plStageInfo.careerPercentLabel})`}
               </Text>
               <Pressable onPress={handleResetSimulator}>
                 <Text style={styles.heroReset}>Meu perfil atual</Text>
@@ -697,6 +742,15 @@ export function RemunerationScreen() {
                   : simResult.totalRecebidoComAuxilios,
               )}
             </Text>
+
+            {plStageInfo.stage !== 'none' && (
+              <View style={styles.plHeroBadge}>
+                <Ionicons name="trending-up" size={14} color="#A7F3D0" />
+                <Text style={styles.plHeroBadgeText}>
+                  PL 6339 ({plStageInfo.year}): {formatBRL(simDeltaLiquidoVs2026, true)}/mês líquidos vs. 2026
+                </Text>
+              </View>
+            )}
 
             <View style={styles.heroGrid}>
               <View style={styles.heroMiniBox}>
@@ -754,6 +808,151 @@ export function RemunerationScreen() {
               {proSaudeToday.totalMonthly > 0
                 ? `Obs.: Já desconta a contribuição fixa do Pró-Saúde (${proSaudeToday.tableUsed.name}). Coparticipação variável (cód. 503) e outros descontos pessoais ainda podem incidir.`
                 : 'Obs.: O valor líquido depositado em conta ainda terá descontos facultativos/pessoais (ex.: Pró-Saúde). Informe sua data de nascimento na aba Config para calcular o Pró-Saúde fixo automaticamente.'}
+            </Text>
+          </View>
+
+          {/* PL nº 6.339/2026 Forecast Selector & Timeline */}
+          <View style={[styles.card, SHADOW, { marginTop: 12 }]}>
+            <View style={styles.rowBetween}>
+              <Text style={styles.cardTitle}>
+                Previsão PL nº 6.339/2026
+              </Text>
+              <Text style={styles.plPillTag}>4× 5% + Tab. V</Text>
+            </View>
+            <Text style={styles.subHint}>
+              Altera a Lei 15.349/2026: reajustes cumulativos de 5% (Tabela I) e
+              nova Tabela V para CNE/FC-1 a FC-6 a partir de 01/02/2027 (55% venc.
+              + 100% rep. mensal).
+            </Text>
+
+            <View style={[styles.plStageRow, { marginTop: 10 }]}>
+              {PL6339_STAGES.map((st) => {
+                const active = plStageInfo.stage === st.stage;
+                return (
+                  <Pressable
+                    key={st.stage}
+                    style={[styles.plStageChip, active && styles.plStageChipActive]}
+                    onPress={() =>
+                      updateSimulator((p) => ({ ...p, pl6339Stage: st.stage }))
+                    }
+                  >
+                    <Text
+                      style={[
+                        styles.plStageChipTitle,
+                        active && styles.plStageChipTitleActive,
+                      ]}
+                    >
+                      {st.shortLabel}
+                    </Text>
+                    <Text
+                      style={[
+                        styles.plStageChipSub,
+                        active && styles.plStageChipSubActive,
+                      ]}
+                    >
+                      {st.chipSubLabel}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View style={styles.plInfoBanner}>
+              <Text style={styles.plInfoBannerTitle}>{plStageInfo.title}</Text>
+              <Text style={styles.plInfoBannerSub}>
+                {plStageInfo.effectiveLabel} • Carreira: {plStageInfo.careerPercentLabel}
+                {state.simulator.fcLevel !== 'NONE'
+                  ? ` • ${FC_VALUES_2026[state.simulator.fcLevel].label}${
+                      plStageInfo.useTabelaV &&
+                      PL6339_FC_CORRELATION[state.simulator.fcLevel].cdLevel
+                        ? ` (${PL6339_FC_CORRELATION[state.simulator.fcLevel].cdLevel})`
+                        : ''
+                    }: ${formatBRL(simResult.funcaoComissionada)} (${plStageInfo.fcPercentLabel})`
+                  : ''}
+              </Text>
+            </View>
+
+            <View style={[styles.switchRow, { marginTop: 8 }]}>
+              <Text style={styles.switchLabel}>
+                Incluir progressão anual (+1 Padrão/ano) no cronograma
+              </Text>
+              <Switch
+                value={plIncludeProgression}
+                onValueChange={setPlIncludeProgression}
+                trackColor={{ true: COLORS.primary }}
+              />
+            </View>
+
+            <View style={{ marginTop: 6, gap: 6 }}>
+              {pl6339TimelineRows.map((row) => {
+                const isSelected = plStageInfo.stage === row.stage;
+                return (
+                  <Pressable
+                    key={row.stage}
+                    style={[
+                      styles.projRow,
+                      isSelected && styles.projRowSelected,
+                    ]}
+                    onPress={() =>
+                      updateSimulator((p) => ({ ...p, pl6339Stage: row.stage }))
+                    }
+                  >
+                    <View
+                      style={[
+                        styles.projBadge,
+                        { width: 52 },
+                        isSelected && { backgroundColor: COLORS.primary },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.projBadgeText,
+                          isSelected && { color: COLORS.white },
+                        ]}
+                      >
+                        {row.year}
+                      </Text>
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.projMain}>
+                        {row.proSaudeMonthly > 0
+                          ? `Conta ${formatBRL(row.liquidoEmConta)}`
+                          : `Líq. ${formatBRL(row.liquido)}`}{' '}
+                        <Text style={styles.projTotalSub}>
+                          {row.proSaudeMonthly > 0
+                            ? `(c/ aux ${formatBRL(row.totalComAuxilios)})`
+                            : `(c/ aux: ${formatBRL(row.totalComAuxilios)})`}
+                        </Text>
+                      </Text>
+                      <Text style={styles.projSub}>
+                        P{row.padrao} • {row.careerPercentLabel}
+                        {row.funcaoComissionada > 0
+                          ? ` • FC ${formatBRL(row.funcaoComissionada)}`
+                          : ''}
+                        {row.redutorConstitucional > 0
+                          ? ` • Teto -${formatBRL(row.redutorConstitucional)}`
+                          : ''}
+                      </Text>
+                    </View>
+                    <Text
+                      style={[
+                        styles.projDelta,
+                        row.deltaLiquidoVs2026 > 0 && { color: COLORS.success },
+                      ]}
+                    >
+                      {row.stage === 'none'
+                        ? 'Base'
+                        : formatBRL(row.deltaLiquidoVs2026, true)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.facultNote}>
+              Obs.: Previsão baseada no texto do PL nº 6.339/2026 (Art. 1º e
+              Tabela V — sujeito a sanção/publicação). Os valores de IRRF, Teto
+              RGPS e Teto STF utilizam os parâmetros configurados abaixo.
             </Text>
           </View>
 
@@ -909,7 +1108,11 @@ export function RemunerationScreen() {
             {/* FC Level */}
             <View style={{ marginTop: 12 }}>
               <View style={styles.rowBetween}>
-                <Text style={styles.label}>Função Comissionada (Anexo IV)</Text>
+                <Text style={styles.label}>
+                  {plStageInfo.useTabelaV
+                    ? `Função Comissionada (Tab. V • PL 6339 ${plStageInfo.year})`
+                    : 'Função Comissionada (Anexo IV)'}
+                </Text>
                 <Text style={styles.valRight}>
                   {formatBRL(simResult.funcaoComissionada)}
                 </Text>
@@ -1243,7 +1446,12 @@ export function RemunerationScreen() {
               />
               {simResult.funcaoComissionada > 0 && (
                 <SheetLine
-                  label={`Função (${FC_VALUES_2026[state.simulator.fcLevel].label})`}
+                  label={
+                    plStageInfo.useTabelaV &&
+                    PL6339_FC_CORRELATION[state.simulator.fcLevel].cdLevel
+                      ? `Função (${FC_VALUES_2026[state.simulator.fcLevel].label} • ${PL6339_FC_CORRELATION[state.simulator.fcLevel].cdLevel} Tab. V)`
+                      : `Função (${FC_VALUES_2026[state.simulator.fcLevel].label})`
+                  }
                   value={simResult.funcaoComissionada}
                 />
               )}
@@ -1336,7 +1544,18 @@ export function RemunerationScreen() {
               {FC_VALUES_2026[state.simulator.fcLevel].label}
             </Text>
 
-            <View style={{ marginTop: 8, gap: 6 }}>
+            <View style={[styles.switchRow, { marginTop: 6 }]}>
+              <Text style={styles.switchLabel}>
+                Aplicar reajustes do PL 6339/2026 ano a ano (2027–2030)
+              </Text>
+              <Switch
+                value={projIncludePl6339}
+                onValueChange={setProjIncludePl6339}
+                trackColor={{ true: COLORS.primary }}
+              />
+            </View>
+
+            <View style={{ marginTop: 6, gap: 6 }}>
               {progressionRows.map((row) => (
                 <View key={row.padrao} style={styles.projRow}>
                   <View style={styles.projBadge}>
@@ -1355,7 +1574,10 @@ export function RemunerationScreen() {
                     </Text>
                     <Text style={styles.projSub}>
                       {row.futureYear} • Classe {row.classe}
-                      {row.titularAge !== null ? ` • ${row.titularAge} anos` : ''} •
+                      {row.pl6339Stage !== 'none'
+                        ? ` • PL ${getPl6339StageInfo(row.pl6339Stage).careerPercentLabel}`
+                        : ''}
+                      {row.titularAge !== null ? ` • ${row.titularAge}a` : ''} •
                       Bruto {formatBRL(row.bruto)}
                     </Text>
                   </View>
@@ -2199,5 +2421,91 @@ const styles = StyleSheet.create({
     lineHeight: 15,
     marginTop: 10,
     opacity: 0.9,
+  },
+  plHeroBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: 'rgba(16, 185, 129, 0.25)',
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 10,
+    alignSelf: 'flex-start',
+  },
+  plHeroBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '800',
+    color: '#D1FAE5',
+    fontVariant: ['tabular-nums'],
+  },
+  plPillTag: {
+    fontSize: 10.5,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+    backgroundColor: COLORS.primarySoft,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+  },
+  plStageRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  plStageChip: {
+    flexGrow: 1,
+    minWidth: '18%',
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    borderRadius: 11,
+    backgroundColor: COLORS.bg,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    alignItems: 'center',
+  },
+  plStageChipActive: {
+    backgroundColor: COLORS.primary,
+    borderColor: COLORS.primary,
+  },
+  plStageChipTitle: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  plStageChipTitleActive: {
+    color: COLORS.white,
+  },
+  plStageChipSub: {
+    fontSize: 9.5,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  plStageChipSubActive: {
+    color: '#CCFBF1',
+  },
+  plInfoBanner: {
+    marginTop: 10,
+    backgroundColor: COLORS.primarySoft,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.primaryLight,
+  },
+  plInfoBannerTitle: {
+    fontSize: 12.5,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+  },
+  plInfoBannerSub: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+    lineHeight: 16,
+  },
+  projRowSelected: {
+    borderColor: COLORS.primary,
+    backgroundColor: COLORS.primarySoft,
   },
 });

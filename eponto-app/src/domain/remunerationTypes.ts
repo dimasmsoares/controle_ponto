@@ -15,6 +15,33 @@ export type PrevidenciaRegime = 'rpc_funpresp' | 'rpps_integral';
 
 export type SimulationMonthKind = 'normal' | 'ferias' | 'decimo_adiantamento' | 'decimo_final';
 
+/**
+ * Stages of Projeto de Lei nº 6.339/2026 (altera Lei nº 15.349/2026):
+ * - 'none': Tabela vigente 2026 (Lei 15.349/2026)
+ * - '2027': Art. 1º I (+5% Tabela I) + Art. 2º (Nova Tabela V FCs em 01/02/2027)
+ * - '2028': Art. 1º II (+5% cum. Tabela I = +10,25%; +5% Tabela V)
+ * - '2029': Art. 1º III (+5% cum. Tabela I = +15,76%; +10,25% Tabela V)
+ * - '2030': Art. 1º IV (+5% cum. Tabela I = +21,55%; +15,76% Tabela V)
+ */
+export type Pl6339Stage = 'none' | '2027' | '2028' | '2029' | '2030';
+
+export interface Pl6339StageInfo {
+  stage: Pl6339Stage;
+  year: number;
+  shortLabel: string;
+  chipSubLabel: string;
+  title: string;
+  effectiveLabel: string;
+  /** Number of compounded +5% steps on Tabelas I, II e IV (Art. 1º §1º) */
+  careerSteps: number;
+  /** Whether Tabela V (Art. 2º, vigência 01/02/2027) applies to FC-1..FC-6 */
+  useTabelaV: boolean;
+  /** Number of compounded +5% steps on Tabela V (Art. 1º §2º: incisos II a IV) */
+  tabelaVSteps: number;
+  careerPercentLabel: string;
+  fcPercentLabel: string;
+}
+
 export interface RemunerationSimulatorInput {
   cargo: CareerRole;
   /** 1..10 */
@@ -43,7 +70,9 @@ export interface RemunerationSimulatorInput {
   outrasEventuais: number;
   /** Abono de permanência (refunds RPPS contribution) */
   abonoPermanencia: boolean;
-  /** Hypothetical future linear adjustment % (0 = current Lei 15.349/2026) */
+  /** Selected PL nº 6.339/2026 readjustment stage ('none' = current 2026 law) */
+  pl6339Stage: Pl6339Stage;
+  /** Hypothetical additional linear adjustment % (stacks on top of selected table) */
   reajustePercent: number;
   /** Month type (normal, férias 1/3, 13º adiantamento, 13º final) */
   monthKind: SimulationMonthKind;

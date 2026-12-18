@@ -9,7 +9,10 @@ import {
   resolveProSaudeTableForDate,
 } from '../proSaude';
 import {
+  applyCompoundedStepAdjustment,
+  buildPl6339Timeline,
   buildProgressionProjection,
+  calculateFcValue,
   parseCamaraRemunerationCsv,
   simulateRemuneration,
   sumPayslipSheets,
@@ -121,4 +124,59 @@ test('Pro-Saude versioned table history resolves the right table per effective d
   assert.equal(resolveProSaudeTableForDate(history, '2027-02-01').id, table2027.id);
   // 498.00 * 1.08 = 537.84
   assert.equal(table2027.titular[4], 537.84);
+});
+
+test('PL 6339/2026 applies 4 cumulative +5% steps to Tabela I and Tabela V (55%+100%) to FC-1..FC-6', () => {
+  // Tabela V (01/02/2027, Art. 2º + Lei 12.777/2012 art. 8º §2º): 55% venc + 100% rep = 1.55 * venc
+  assert.equal(calculateFcValue('FC-1', 'none'), 5063.35);
+  assert.equal(calculateFcValue('FC-1', '2027'), 8062.12); // CD-07 5201.37 * 1.55
+  assert.equal(calculateFcValue('FC-2', '2027'), 10734.56); // CD-10 6925.52 * 1.55
+  assert.equal(calculateFcValue('FC-3', '2027'), 15188.64); // CD-13 9799.12 * 1.55
+  assert.equal(calculateFcValue('FC-4', '2027'), 18751.88); // CD-15 12097.99 * 1.55
+  assert.equal(calculateFcValue('FC-5', '2027'), 22315.15); // CD-17 14396.87 * 1.55
+  assert.equal(calculateFcValue('FC-6', '2027'), 27660.03); // CD-20 17845.18 * 1.55
+
+  // Art. 1º §2º: Tabela V only receives incisos II..IV (2028, 2029, 2030), NOT inciso I
+  // 2028 CD-07 venc = round2(5201.37 * 1.05) = 5461.44 -> FC-1 = round2(5461.44 * 0.55) + 5461.44 = 8465.23
+  assert.equal(calculateFcValue('FC-1', '2028'), 8465.23);
+
+  // Career Tabela I Analista Padrão 3 (15005.96) receives all 4 compounded 5% steps
+  const vb2027 = applyCompoundedStepAdjustment(15005.96, 1);
+  const vb2028 = applyCompoundedStepAdjustment(15005.96, 2);
+  const vb2029 = applyCompoundedStepAdjustment(15005.96, 3);
+  const vb2030 = applyCompoundedStepAdjustment(15005.96, 4);
+  assert.equal(vb2027, 15756.26);
+  assert.equal(vb2028, 16544.07);
+  assert.equal(vb2029, 17371.27);
+  assert.equal(vb2030, 18239.83);
+
+  const s2027 = simulateRemuneration({
+    ...createDefaultSimulatorInput(),
+    pl6339Stage: '2027',
+  });
+  assert.equal(s2027.vencimentoBasico, 15756.26);
+  assert.equal(s2027.vpi, 59.87); // VPI stays fixed
+  assert.equal(s2027.funcaoComissionada, 8062.12);
+
+  const timeline = buildPl6339Timeline(createDefaultSimulatorInput(), false);
+  assert.equal(timeline.length, 5);
+  assert.equal(timeline[0].year, 2026);
+  assert.equal(timeline[0].deltaLiquidoVs2026, 0);
+  assert.equal(timeline[4].year, 2030);
+  assert.ok(timeline[4].liquido > timeline[3].liquido);
+  assert.ok(timeline[3].liquido > timeline[2].liquido);
+  assert.ok(timeline[2].liquido > timeline[1].liquido);
+  assert.ok(timeline[1].liquido > timeline[0].liquido);
+
+  // Progression combined with PL 6339/2026 by year
+  const projWithPl = buildProgressionProjection(createDefaultSimulatorInput(), {
+    applyPl6339ByYear: true,
+    startYear: 2026,
+  });
+  assert.equal(projWithPl[0].pl6339Stage, 'none');
+  assert.equal(projWithPl[1].pl6339Stage, '2027');
+  assert.equal(projWithPl[2].pl6339Stage, '2028');
+  assert.equal(projWithPl[3].pl6339Stage, '2029');
+  assert.equal(projWithPl[4].pl6339Stage, '2030');
+  assert.equal(projWithPl[5].pl6339Stage, '2030');
 });

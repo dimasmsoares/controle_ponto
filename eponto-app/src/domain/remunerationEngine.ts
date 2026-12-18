@@ -2,8 +2,15 @@ import {
   FC_VALUES_2026,
   GAL_CONSULTORIA_FACTOR_2026,
   GAL_FACTOR_2026,
+  getPl6339StageForYear,
+  getPl6339StageInfo,
   IRRF_BRACKETS_2026,
   IRRF_DEPENDENT_DEDUCTION_2026,
+  PL6339_ANNUAL_STEP_RATE,
+  PL6339_FC_CORRELATION,
+  PL6339_FC_REPRESENTACAO_RATIO,
+  PL6339_FC_VENCIMENTO_RATIO,
+  PL6339_STAGES,
   RPPS_BRACKETS_2026,
   TETO_RGPS_2026,
   VENCIMENTO_BASICO_2026,
@@ -11,7 +18,9 @@ import {
 } from './remunerationTables';
 import {
   CareerRole,
+  FcLevel,
   PayslipSheetRow,
+  Pl6339Stage,
   RemunerationSimulationResult,
   RemunerationSimulatorInput,
 } from './remunerationTypes';
@@ -42,6 +51,57 @@ export function getCargoPadraoInfo(cargo: CareerRole, padrao: number) {
   const table = VENCIMENTO_BASICO_2026[cargo];
   const clamped = Math.max(1, Math.min(table.length, Math.round(padrao)));
   return table[clamped - 1];
+}
+
+/**
+ * Applies `steps` cumulative percentage readjustments, rounding to 2 decimals at each annual step
+ * (matches statutory rule "aplicados sobre as remunerações vigentes em 31 de dezembro do ano anterior").
+ */
+export function applyCompoundedStepAdjustment(
+  baseValue: number,
+  steps: number,
+  ratePerStep = PL6339_ANNUAL_STEP_RATE,
+): number {
+  let value = baseValue;
+  const count = Math.max(0, Math.round(steps));
+  for (let i = 0; i < count; i += 1) {
+    value = round2(value * (1 + ratePerStep));
+  }
+  return round2(value);
+}
+
+/**
+ * Computes Função Comissionada (FC-1..FC-6 / CNE efetivo) for a given PL 6339/2026 stage.
+ * - 'none': Lei 15.349/2026 Anexo IV
+ * - '2027'..'2030': Tabela V (vigência 01/02/2027), reajustada em 2028/2029/2030 (Art. 1º §2º),
+ *   com retribuição = 55% do vencimento + 100% da representação mensal (Art. 2º + Lei 12.777/2012 art. 8º §2º).
+ */
+export function calculateFcValue(
+  fcLevel: FcLevel,
+  pl6339Stage: Pl6339Stage | undefined = 'none',
+  extraLinearPercent = 0,
+): number {
+  if (fcLevel === 'NONE') return 0;
+  const stageInfo = getPl6339StageInfo(pl6339Stage);
+  const extraMult = 1 + (extraLinearPercent || 0) / 100;
+
+  if (!stageInfo.useTabelaV) {
+    const fcBase = FC_VALUES_2026[fcLevel]?.valor ?? 0;
+    return round2(fcBase * extraMult);
+  }
+
+  const corr = PL6339_FC_CORRELATION[fcLevel];
+  if (!corr || corr.vencimentoTabelaV2027 <= 0) return 0;
+
+  const vencimentoCd = applyCompoundedStepAdjustment(
+    corr.vencimentoTabelaV2027,
+    stageInfo.tabelaVSteps,
+  );
+  const representacaoCd = round2(vencimentoCd * PL6339_FC_REPRESENTACAO_RATIO);
+  const fcRetribuicao = round2(
+    round2(vencimentoCd * PL6339_FC_VENCIMENTO_RATIO) + representacaoCd,
+  );
+  return round2(fcRetribuicao * extraMult);
 }
 
 /**
@@ -82,15 +142,27 @@ export function calculateIrrf(baseIrrf: number): number {
 }
 
 /**
- * Simulates a Câmara dos Deputados payslip under Lei nº 15.349/2026.
+ * Simulates a Câmara dos Deputados payslip under Lei nº 15.349/2026
+ * with optional PL nº 6.339/2026 readjustment stages (2027–2030 + Tabela V FCs).
  */
 export function simulateRemuneration(
   input: RemunerationSimulatorInput,
 ): RemunerationSimulationResult {
+  const stageInfo = getPl6339StageInfo(input.pl6339Stage);
   const mult = 1 + (input.reajustePercent || 0) / 100;
   const padraoInfo = getCargoPadraoInfo(input.cargo, input.padrao);
-  const vbMax = round2(getCargoMaxVB(input.cargo) * mult);
-  const vencimentoBasico = round2(padraoInfo.valor * mult);
+
+  const vbMaxPl = applyCompoundedStepAdjustment(
+    getCargoMaxVB(input.cargo),
+    stageInfo.careerSteps,
+  );
+  const vbPadraoPl = applyCompoundedStepAdjustment(
+    padraoInfo.valor,
+    stageInfo.careerSteps,
+  );
+
+  const vbMax = round2(vbMaxPl * mult);
+  const vencimentoBasico = round2(vbPadraoPl * mult);
 
   const gal = round2(vencimentoBasico * GAL_FACTOR_2026);
   const galConsultoria = input.consultoriaExtra
@@ -106,8 +178,11 @@ export function simulateRemuneration(
   const aqPct = Math.max(0, Math.min(30, input.adicionalEspecializacaoPercent));
   const adicionalEspecializacao = round2((vbMax * aqPct) / 100);
 
-  const fcBase = FC_VALUES_2026[input.fcLevel]?.valor ?? 0;
-  const funcaoComissionada = round2(fcBase * mult);
+  const funcaoComissionada = calculateFcValue(
+    input.fcLevel,
+    stageInfo.stage,
+    input.reajustePercent,
+  );
 
   const outrasEventuais = Math.max(0, round2(input.outrasEventuais || 0));
 
@@ -240,21 +315,38 @@ export function simulateRemuneration(
 
 /**
  * Generates future progression projections from current padrão up to Padrão 10.
+ * When `applyPl6339ByYear` is true, maps each projected year (startYear + offset)
+ * to its corresponding PL nº 6.339/2026 stage (2026..2030+).
  */
 export function buildProgressionProjection(
   baseInput: RemunerationSimulatorInput,
+  options?: { applyPl6339ByYear?: boolean; startYear?: number },
 ): Array<{
   padrao: number;
   classe: string;
+  year: number;
+  pl6339Stage: Pl6339Stage;
   bruto: number;
   liquido: number;
   totalComAuxilios: number;
   deltaLiquido: number;
 }> {
-  const current = simulateRemuneration({ ...baseInput, monthKind: 'normal' });
+  const startYear = options?.startYear ?? 2026;
+  const applyPl6339ByYear = options?.applyPl6339ByYear ?? false;
+  const baselineStage: Pl6339Stage = applyPl6339ByYear
+    ? getPl6339StageForYear(startYear)
+    : baseInput.pl6339Stage ?? 'none';
+
+  const current = simulateRemuneration({
+    ...baseInput,
+    pl6339Stage: baselineStage,
+    monthKind: 'normal',
+  });
   const rows: Array<{
     padrao: number;
     classe: string;
+    year: number;
+    pl6339Stage: Pl6339Stage;
     bruto: number;
     liquido: number;
     totalComAuxilios: number;
@@ -262,15 +354,23 @@ export function buildProgressionProjection(
   }> = [];
 
   for (let p = baseInput.padrao; p <= 10; p += 1) {
+    const yearsAhead = p - baseInput.padrao;
+    const year = startYear + yearsAhead;
+    const stage: Pl6339Stage = applyPl6339ByYear
+      ? getPl6339StageForYear(year)
+      : baseInput.pl6339Stage ?? 'none';
     const info = getCargoPadraoInfo(baseInput.cargo, p);
     const sim = simulateRemuneration({
       ...baseInput,
       padrao: p,
+      pl6339Stage: stage,
       monthKind: 'normal',
     });
     rows.push({
       padrao: p,
       classe: info.classe,
+      year,
+      pl6339Stage: stage,
       bruto: sim.brutoTributavel,
       liquido: sim.liquidoAposDescontos,
       totalComAuxilios: sim.totalRecebidoComAuxilios,
@@ -278,6 +378,76 @@ export function buildProgressionProjection(
     });
   }
   return rows;
+}
+
+export interface Pl6339TimelineRow {
+  stage: Pl6339Stage;
+  year: number;
+  shortLabel: string;
+  careerPercentLabel: string;
+  fcPercentLabel: string;
+  padrao: number;
+  classe: string;
+  vencimentoBasico: number;
+  remuneracaoFixa: number;
+  funcaoComissionada: number;
+  bruto: number;
+  liquido: number;
+  totalComAuxilios: number;
+  redutorConstitucional: number;
+  deltaLiquidoVs2026: number;
+  deltaBrutoVs2026: number;
+}
+
+/**
+ * Generates the year-by-year PL nº 6.339/2026 impact timeline (2026 -> 2030).
+ * Optionally advances 1 Padrão per year (up to Padrão 10) for combined forecast.
+ */
+export function buildPl6339Timeline(
+  baseInput: RemunerationSimulatorInput,
+  includeAnnualProgression = false,
+): Pl6339TimelineRow[] {
+  const baseline2026 = simulateRemuneration({
+    ...baseInput,
+    pl6339Stage: 'none',
+    monthKind: 'normal',
+  });
+
+  return PL6339_STAGES.map((stageInfo, idx) => {
+    const padrao = includeAnnualProgression
+      ? Math.min(10, baseInput.padrao + idx)
+      : baseInput.padrao;
+    const padraoInfo = getCargoPadraoInfo(baseInput.cargo, padrao);
+    const sim = simulateRemuneration({
+      ...baseInput,
+      padrao,
+      pl6339Stage: stageInfo.stage,
+      monthKind: 'normal',
+    });
+
+    return {
+      stage: stageInfo.stage,
+      year: stageInfo.year,
+      shortLabel: stageInfo.shortLabel,
+      careerPercentLabel: stageInfo.careerPercentLabel,
+      fcPercentLabel: stageInfo.fcPercentLabel,
+      padrao,
+      classe: padraoInfo.classe,
+      vencimentoBasico: sim.vencimentoBasico,
+      remuneracaoFixa: sim.remuneracaoFixa,
+      funcaoComissionada: sim.funcaoComissionada,
+      bruto: sim.brutoTributavel,
+      liquido: sim.liquidoAposDescontos,
+      totalComAuxilios: sim.totalRecebidoComAuxilios,
+      redutorConstitucional: sim.redutorConstitucional,
+      deltaLiquidoVs2026: round2(
+        sim.liquidoAposDescontos - baseline2026.liquidoAposDescontos,
+      ),
+      deltaBrutoVs2026: round2(
+        sim.brutoTributavel - baseline2026.brutoTributavel,
+      ),
+    };
+  });
 }
 
 /**
