@@ -1,6 +1,7 @@
-# Arquivos pessoais de e-mail (contêm e-mail corporativo, cabeçalhos e IPs internos)
+# Arquivos pessoais de e-mail e contracheques (contêm dados pessoais/bancários)
 *.msg
 *.eml
+20[0-9][0-9]/
 
 # Dependências e caches Node / Expo
 node_modules/

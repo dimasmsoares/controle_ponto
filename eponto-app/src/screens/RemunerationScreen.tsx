@@ -550,6 +550,13 @@ export function RemunerationScreen() {
                   );
                 })}
               </View>
+
+              <Text style={styles.facultNote}>
+                Obs.: O Portal da Transparência considera apenas descontos
+                obrigatórios (Previdência e IRRF). O valor líquido depositado em
+                conta ainda terá descontos facultativos/pessoais (ex.:
+                Pró-Saúde — mensalidade e participação).
+              </Text>
             </View>
           )}
 
@@ -698,6 +705,12 @@ export function RemunerationScreen() {
                 </Text>
               </View>
             )}
+
+            <Text style={styles.heroDisclaimer}>
+              Obs.: O valor líquido depositado em conta ainda terá descontos
+              facultativos/pessoais não incluídos acima (ex.: Pró-Saúde —
+              mensalidade, mensalidade especial e participação).
+            </Text>
           </View>
 
           {/* Career Parameters */}
@@ -1441,6 +1454,13 @@ export function RemunerationScreen() {
                   />
                 </View>
 
+                <Text style={styles.facultNote}>
+                  Obs.: Valores oficiais do Portal da Transparência (apenas
+                  descontos obrigatórios). O líquido depositado em conta terá
+                  descontos facultativos/pessoais (ex.: Pró-Saúde — mensalidade,
+                  mensalidade especial e participação).
+                </Text>
+
                 {detailRecord.sheets.length > 1 && (
                   <View style={{ marginTop: 14, gap: 8 }}>
                     <Text style={styles.cardTitle}>
@@ -2054,5 +2074,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: COLORS.text,
     marginBottom: 2,
+  },
+  facultNote: {
+    fontSize: 11.5,
+    color: COLORS.textSecondary,
+    lineHeight: 16,
+    marginTop: 10,
+    fontStyle: 'italic',
+  },
+  heroDisclaimer: {
+    fontSize: 11,
+    color: '#CCFBF1',
+    lineHeight: 15,
+    marginTop: 10,
+    opacity: 0.9,
   },
 });
