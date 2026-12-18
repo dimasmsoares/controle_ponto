@@ -59,6 +59,18 @@ export async function loadPersistedState(): Promise<PersistedState> {
       scheduledAbsences: Array.isArray(savedSettings.scheduledAbsences)
         ? savedSettings.scheduledAbsences
         : [],
+      proSaude: {
+        ...defaults.proSaude,
+        ...(savedSettings.proSaude ?? {}),
+        dependents: Array.isArray(savedSettings.proSaude?.dependents)
+          ? savedSettings.proSaude.dependents
+          : [],
+        tableHistory:
+          Array.isArray(savedSettings.proSaude?.tableHistory) &&
+          savedSettings.proSaude.tableHistory.length > 0
+            ? savedSettings.proSaude.tableHistory
+            : defaults.proSaude.tableHistory,
+      },
       workWindow: {
         ...defaults.workWindow,
         ...(savedSettings.workWindow ?? {}),

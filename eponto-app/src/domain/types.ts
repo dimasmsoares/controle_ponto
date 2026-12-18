@@ -1,3 +1,5 @@
+import type { ProSaudeSettings } from './proSaude';
+
 export type RegimeType =
   | 'efetivo_40h_sobreaviso'
   | 'efetivo_40h_sem_sobreaviso'
@@ -149,6 +151,8 @@ export interface AppSettings {
   previousBancoMonth: string;
   /** Pre-configured vacations, leaves, holidays and optional days off */
   scheduledAbsences: ScheduledAbsence[];
+  /** Pró-Saúde health plan configuration (birth date, dependents, versioned tables) */
+  proSaude: ProSaudeSettings;
   notifications: NotificationSettings;
   gmail: GmailSyncConfig;
 }

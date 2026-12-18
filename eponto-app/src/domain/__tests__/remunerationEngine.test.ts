@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  calculateAgeOnDate,
+  calculateProSaudeMonthly,
+  createAdjustedProSaudeTable,
+  createDefaultProSaudeSettings,
+  PRO_SAUDE_TABLE_2026,
+  resolveProSaudeTableForDate,
+} from '../proSaude';
+import {
   buildProgressionProjection,
   parseCamaraRemunerationCsv,
   simulateRemuneration,
@@ -75,4 +83,42 @@ test('buildProgressionProjection computes future steps from Padrão 3 to 10', ()
   assert.equal(proj[0].deltaLiquido, 0);
   assert.equal(proj[proj.length - 1].padrao, 10);
   assert.ok(proj[proj.length - 1].liquido > proj[0].liquido);
+});
+
+test('Pro-Saude 2026 table calculates exact age brackets and matches real PDFs (33y=431.60, 34y=498.00)', () => {
+  // Birthday transition: born 1992-03-20 -> 33y on 2026-03-01 (431.60), 34y on 2026-04-01 (498.00)
+  assert.equal(calculateAgeOnDate('1992-03-20', '2026-03-01'), 33);
+  assert.equal(calculateAgeOnDate('1992-03-20', '2026-04-01'), 34);
+
+  const settings = createDefaultProSaudeSettings();
+  settings.titularBirthDate = '1992-03-20';
+  settings.dependents = [
+    { id: 'd1', name: 'Filho', category: 'dependente_legal', birthDate: '2024-01-10' },
+  ];
+
+  const mar = calculateProSaudeMonthly(settings, '2026-03-01');
+  assert.equal(mar.titularAge, 33);
+  assert.equal(mar.titularValue, 431.60);
+  assert.equal(mar.dependentsTotal, 166.00);
+  assert.equal(mar.totalMonthly, 597.60);
+
+  const apr = calculateProSaudeMonthly(settings, '2026-04-01');
+  assert.equal(apr.titularAge, 34);
+  assert.equal(apr.titularValue, 498.00);
+  assert.equal(apr.totalMonthly, 664.00);
+});
+
+test('Pro-Saude versioned table history resolves the right table per effective date', () => {
+  const table2027 = createAdjustedProSaudeTable(
+    PRO_SAUDE_TABLE_2026,
+    'Tabela Pró-Saúde 2027',
+    '2027-01-01',
+    8,
+  );
+  const history = [PRO_SAUDE_TABLE_2026, table2027];
+
+  assert.equal(resolveProSaudeTableForDate(history, '2026-12-18').id, 'prosaude_2026');
+  assert.equal(resolveProSaudeTableForDate(history, '2027-02-01').id, table2027.id);
+  // 498.00 * 1.08 = 537.84
+  assert.equal(table2027.titular[4], 537.84);
 });

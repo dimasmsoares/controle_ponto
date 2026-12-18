@@ -1,3 +1,4 @@
+import { createDefaultProSaudeSettings } from './proSaude';
 import { AbsenceType, AppSettings, RegimeType, ScheduledAbsence } from './types';
 
 export function pad2(n: number): string {
@@ -65,7 +66,7 @@ export function parseDateBRToKey(input: string): string | null {
   const d = Number(match[1]);
   const m = Number(match[2]);
   const y = Number(match[3]);
-  if (y < 2015 || y > 2100 || m < 1 || m > 12) return null;
+  if (y < 1900 || y > 2100 || m < 1 || m > 12) return null;
   const maxDay = new Date(y, m, 0).getDate();
   if (d < 1 || d > maxDay) return null;
   return `${y}-${pad2(m)}-${pad2(d)}`;
@@ -265,6 +266,7 @@ export function createDefaultSettings(referenceDate = new Date()): AppSettings {
     breakEarliestMinutes: 10 * 60, // 10:00 (Q&A 1.3a)
     previousBancoMonth: getPreviousMonthKey(referenceDate),
     scheduledAbsences: [],
+    proSaude: createDefaultProSaudeSettings(),
     notifications: {
       enabled: true,
       alarmStyle: 'alarm_loud',

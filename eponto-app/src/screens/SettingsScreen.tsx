@@ -25,6 +25,15 @@ import {
   REGIME_PRESETS,
 } from '../domain/defaults';
 import {
+  calculateProSaudeMonthly,
+  createAdjustedProSaudeTable,
+  PRO_SAUDE_AGE_BRACKETS,
+  PRO_SAUDE_DEPENDENT_LABELS,
+  ProSaudeDependent,
+  ProSaudeDependentCategory,
+} from '../domain/proSaude';
+import { formatBRL, parseBRNumber } from '../domain/remunerationEngine';
+import {
   AbsenceType,
   AlarmStyle,
   RegimeType,
@@ -76,8 +85,18 @@ const ABSENCE_TYPES: AbsenceType[] = [
   'ponto_facultativo',
 ];
 
+const PRO_SAUDE_DEP_CATEGORIES: ProSaudeDependentCategory[] = [
+  'dependente_legal',
+  'filho_21_33',
+  'pai_mae_dep_econ',
+  'irmao_invalido',
+  'ex_conjuge',
+  'pai_mae_nao_dep',
+];
+
 export function SettingsScreen() {
   const {
+    todayKey,
     settings,
     syncing,
     syncNow,
@@ -105,6 +124,153 @@ export function SettingsScreen() {
   const [absStartBR, setAbsStartBR] = useState('');
   const [absEndBR, setAbsEndBR] = useState('');
   const [absLabel, setAbsLabel] = useState('');
+
+  // Pró-Saúde profile, dependents & table history form state
+  const [birthDateBR, setBirthDateBR] = useState(
+    settings.proSaude?.titularBirthDate
+      ? formatDateBR(settings.proSaude.titularBirthDate)
+      : '',
+  );
+  const [extraProSaudeText, setExtraProSaudeText] = useState(
+    (settings.proSaude?.extraFixedMonthly ?? 0).toFixed(2).replace('.', ','),
+  );
+  const [depName, setDepName] = useState('');
+  const [depBirthBR, setDepBirthBR] = useState('');
+  const [depCategory, setDepCategory] =
+    useState<ProSaudeDependentCategory>('dependente_legal');
+  const [showProSaudeTables, setShowProSaudeTables] = useState(false);
+  const [newTableName, setNewTableName] = useState('Tabela Pró-Saúde 2027');
+  const [newTableDateBR, setNewTableDateBR] = useState('01/01/2027');
+  const [newTablePctText, setNewTablePctText] = useState('8,0');
+
+  useEffect(() => {
+    setBirthDateBR(
+      settings.proSaude?.titularBirthDate
+        ? formatDateBR(settings.proSaude.titularBirthDate)
+        : '',
+    );
+    setExtraProSaudeText(
+      (settings.proSaude?.extraFixedMonthly ?? 0).toFixed(2).replace('.', ','),
+    );
+  }, [
+    settings.proSaude?.titularBirthDate,
+    settings.proSaude?.extraFixedMonthly,
+  ]);
+
+  const proSaudePreview = calculateProSaudeMonthly(settings.proSaude, todayKey);
+
+  const handleSaveProSaudeProfile = () => {
+    let birthKey = '';
+    if (birthDateBR.trim().length > 0) {
+      const parsed = parseDateBRToKey(birthDateBR);
+      if (!parsed) {
+        Alert.alert(
+          'Data de nascimento inválida',
+          'Informe no formato DD/MM/AAAA (ex.: 15/04/1992).',
+        );
+        return;
+      }
+      birthKey = parsed;
+    }
+    const extraVal = Math.max(0, parseBRNumber(extraProSaudeText));
+    updateSettings((prev) => ({
+      ...prev,
+      proSaude: {
+        ...prev.proSaude,
+        titularBirthDate: birthKey,
+        extraFixedMonthly: extraVal,
+      },
+    }));
+    Alert.alert('Pró-Saúde salvo!', 'Data de nascimento e valores atualizados.');
+  };
+
+  const handleAddProSaudeDependent = () => {
+    const birthKey = parseDateBRToKey(depBirthBR);
+    if (!birthKey) {
+      Alert.alert(
+        'Data inválida',
+        'Informe a data de nascimento do dependente em DD/MM/AAAA.',
+      );
+      return;
+    }
+    const newDep: ProSaudeDependent = {
+      id: `ps_dep_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      name: depName.trim() || PRO_SAUDE_DEPENDENT_LABELS[depCategory],
+      category: depCategory,
+      birthDate: birthKey,
+    };
+    updateSettings((prev) => ({
+      ...prev,
+      proSaude: {
+        ...prev.proSaude,
+        dependents: [...(prev.proSaude?.dependents ?? []), newDep],
+      },
+    }));
+    setDepName('');
+    setDepBirthBR('');
+  };
+
+  const handleDeleteProSaudeDependent = (id: string) => {
+    updateSettings((prev) => ({
+      ...prev,
+      proSaude: {
+        ...prev.proSaude,
+        dependents: (prev.proSaude?.dependents ?? []).filter(
+          (d) => d.id !== id,
+        ),
+      },
+    }));
+  };
+
+  const handleAddProSaudeTableVersion = () => {
+    const effKey = parseDateBRToKey(newTableDateBR);
+    if (!effKey) {
+      Alert.alert(
+        'Data de vigência inválida',
+        'Informe no formato DD/MM/AAAA (ex.: 01/01/2027).',
+      );
+      return;
+    }
+    const pct = parseBRNumber(newTablePctText);
+    const history = settings.proSaude?.tableHistory ?? [];
+    const latest = [...history].sort((a, b) =>
+      a.effectiveFrom.localeCompare(b.effectiveFrom),
+    )[history.length - 1];
+    if (!latest) return;
+
+    const created = createAdjustedProSaudeTable(
+      latest,
+      newTableName,
+      effKey,
+      pct,
+    );
+    updateSettings((prev) => ({
+      ...prev,
+      proSaude: {
+        ...prev.proSaude,
+        tableHistory: [...(prev.proSaude?.tableHistory ?? []), created].sort(
+          (a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom),
+        ),
+      },
+    }));
+    Alert.alert(
+      'Tabela salva no histórico!',
+      `${created.name} (vigência ${formatDateBR(effKey)}) adicionada mantendo as tabelas anteriores.`,
+    );
+  };
+
+  const handleDeleteProSaudeTable = (id: string) => {
+    if (id === 'prosaude_2026') return;
+    updateSettings((prev) => ({
+      ...prev,
+      proSaude: {
+        ...prev.proSaude,
+        tableHistory: (prev.proSaude?.tableHistory ?? []).filter(
+          (t) => t.id !== id,
+        ),
+      },
+    }));
+  };
 
   const handleAddAbsence = () => {
     const startKey = parseDateBRToKey(absStartBR);
@@ -618,6 +784,312 @@ export function SettingsScreen() {
         >
           <Text style={styles.primaryBtnText}>Salvar Janela e Saldos</Text>
         </Pressable>
+      </View>
+
+      {/* Pró-Saúde Profile, Birth Date, Dependents & Versioned Tables */}
+      <View style={[styles.card, SHADOW, { marginTop: 14 }]}>
+        <View style={styles.rowBetween}>
+          <Text style={styles.cardTitle}>Pró-Saúde & Data de Nascimento</Text>
+          <Ionicons name="medkit-outline" size={20} color={COLORS.primary} />
+        </View>
+        <Text style={styles.helperText}>
+          Informe sua data de nascimento para calcular automaticamente sua idade
+          e a contribuição fixa pela tabela oficial do Pró-Saúde (com histórico
+          por vigência).
+        </Text>
+
+        <View style={styles.switchRow}>
+          <Text style={[styles.switchLabel, { fontWeight: '700' }]}>
+            Considerar Pró-Saúde fixo na remuneração
+          </Text>
+          <Switch
+            value={settings.proSaude?.enabled !== false}
+            onValueChange={(v) =>
+              updateSettings((p) => ({
+                ...p,
+                proSaude: { ...p.proSaude, enabled: v },
+              }))
+            }
+            trackColor={{ true: COLORS.primary }}
+          />
+        </View>
+
+        <View style={[styles.twoCol, { marginTop: 6 }]}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>Data de Nascimento (Titular)</Text>
+            <TextInput
+              style={styles.input}
+              value={birthDateBR}
+              onChangeText={(v) => setBirthDateBR(maskDateBR(v))}
+              placeholder="DD/MM/AAAA"
+              keyboardType="number-pad"
+              maxLength={10}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.label}>Mensal. Especial / Extra (R$)</Text>
+            <TextInput
+              style={styles.input}
+              value={extraProSaudeText}
+              onChangeText={setExtraProSaudeText}
+              placeholder="0,00"
+              keyboardType="decimal-pad"
+            />
+          </View>
+        </View>
+
+        <Pressable
+          style={[styles.primaryBtn, { marginTop: 10 }]}
+          onPress={handleSaveProSaudeProfile}
+        >
+          <Text style={styles.primaryBtnText}>Salvar Dados do Pró-Saúde</Text>
+        </Pressable>
+
+        {/* Live calculated summary */}
+        <View style={styles.proSaudeSummary}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.proSaudeSummaryTitle}>
+              {proSaudePreview.titularAge !== null
+                ? `Titular: ${proSaudePreview.titularAge} anos (Faixa ${proSaudePreview.titularBracket})`
+                : 'Informe sua data de nascimento acima'}
+            </Text>
+            <Text style={styles.proSaudeVal}>
+              {formatBRL(proSaudePreview.titularValue)}
+            </Text>
+          </View>
+          {proSaudePreview.dependentsTotal > 0 && (
+            <View style={styles.rowBetween}>
+              <Text style={styles.proSaudeSummarySub}>
+                Dependentes ({proSaudePreview.dependentItems.length})
+              </Text>
+              <Text style={styles.proSaudeSummarySub}>
+                {formatBRL(proSaudePreview.dependentsTotal)}
+              </Text>
+            </View>
+          )}
+          {proSaudePreview.extraFixedMonthly > 0 && (
+            <View style={styles.rowBetween}>
+              <Text style={styles.proSaudeSummarySub}>
+                Mensalidade Especial / Extra
+              </Text>
+              <Text style={styles.proSaudeSummarySub}>
+                {formatBRL(proSaudePreview.extraFixedMonthly)}
+              </Text>
+            </View>
+          )}
+          <View style={styles.proSaudeTotalRow}>
+            <Text style={styles.proSaudeTotalLabel}>
+              Total fixo ({proSaudePreview.tableUsed.name})
+            </Text>
+            <Text style={styles.proSaudeTotalVal}>
+              {formatBRL(proSaudePreview.totalMonthly)}/mês
+            </Text>
+          </View>
+        </View>
+
+        {/* Dependents list + add form */}
+        <Text style={[styles.label, { marginTop: 12 }]}>
+          Dependentes no Pró-Saúde (opcional)
+        </Text>
+        <View style={styles.chipWrap}>
+          {PRO_SAUDE_DEP_CATEGORIES.map((cat) => {
+            const active = depCategory === cat;
+            return (
+              <Pressable
+                key={cat}
+                style={[styles.chip, active && styles.chipActive]}
+                onPress={() => setDepCategory(cat)}
+              >
+                <Text
+                  style={[styles.chipText, active && styles.chipTextActive]}
+                >
+                  {PRO_SAUDE_DEPENDENT_LABELS[cat].split(' (')[0]}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={[styles.twoCol, { marginTop: 8 }]}>
+          <View style={{ flex: 1 }}>
+            <TextInput
+              style={styles.input}
+              value={depName}
+              onChangeText={setDepName}
+              placeholder="Nome (ex.: Cônjuge / Filho)"
+            />
+          </View>
+          <View style={{ width: 124 }}>
+            <TextInput
+              style={styles.input}
+              value={depBirthBR}
+              onChangeText={(v) => setDepBirthBR(maskDateBR(v))}
+              placeholder="Nasc. DD/MM/AA"
+              keyboardType="number-pad"
+              maxLength={10}
+            />
+          </View>
+        </View>
+
+        <Pressable
+          style={[styles.copyBtn, { marginTop: 8 }]}
+          onPress={handleAddProSaudeDependent}
+        >
+          <Ionicons name="person-add-outline" size={15} color={COLORS.primary} />
+          <Text style={styles.copyBtnText}>Adicionar Dependente Pró-Saúde</Text>
+        </Pressable>
+
+        {proSaudePreview.dependentItems.length > 0 && (
+          <View style={styles.absList}>
+            {proSaudePreview.dependentItems.map((dep) => (
+              <View key={dep.id} style={styles.absRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.absTitle}>{dep.name}</Text>
+                  <Text style={styles.absDates}>
+                    {dep.age !== null
+                      ? `${dep.age} anos (${dep.bracket})`
+                      : 'Data inválida'}{' '}
+                    • {PRO_SAUDE_DEPENDENT_LABELS[dep.category]}
+                  </Text>
+                </View>
+                <Text style={styles.proSaudeVal}>{formatBRL(dep.value)}</Text>
+                <Pressable
+                  onPress={() => handleDeleteProSaudeDependent(dep.id)}
+                  hitSlop={10}
+                >
+                  <Ionicons
+                    name="trash-outline"
+                    size={17}
+                    color={COLORS.danger}
+                  />
+                </Pressable>
+              </View>
+            ))}
+          </View>
+        )}
+
+        {/* Expandable Historical Tables */}
+        <Pressable
+          style={styles.guideToggle}
+          onPress={() => setShowProSaudeTables((s) => !s)}
+        >
+          <Ionicons name="albums-outline" size={18} color={COLORS.primary} />
+          <Text style={styles.guideToggleText}>
+            {showProSaudeTables
+              ? 'Ocultar histórico de tabelas Pró-Saúde'
+              : `Ver tabela 2026 e histórico (${(settings.proSaude?.tableHistory ?? []).length} versão)`}
+          </Text>
+          <Ionicons
+            name={showProSaudeTables ? 'chevron-up' : 'chevron-down'}
+            size={18}
+            color={COLORS.primary}
+          />
+        </Pressable>
+
+        {showProSaudeTables && (
+          <View style={styles.guideBox}>
+            {(settings.proSaude?.tableHistory ?? []).map((tbl) => (
+              <View key={tbl.id} style={styles.tableCard}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.guideHeading}>{tbl.name}</Text>
+                    <Text style={styles.absDates}>
+                      Vigência: {formatDateBR(tbl.effectiveFrom)}
+                      {tbl.source ? ` • ${tbl.source}` : ''}
+                    </Text>
+                  </View>
+                  {tbl.id !== 'prosaude_2026' && (
+                    <Pressable
+                      onPress={() => handleDeleteProSaudeTable(tbl.id)}
+                      hitSlop={10}
+                    >
+                      <Ionicons
+                        name="trash-outline"
+                        size={17}
+                        color={COLORS.danger}
+                      />
+                    </Pressable>
+                  )}
+                </View>
+
+                <View style={styles.tableHeaderRow}>
+                  <Text style={[styles.tableCell, { fontWeight: '800' }]}>
+                    Faixa
+                  </Text>
+                  <Text
+                    style={[
+                      styles.tableCell,
+                      { fontWeight: '800', textAlign: 'right' },
+                    ]}
+                  >
+                    Titular
+                  </Text>
+                  <Text
+                    style={[
+                      styles.tableCell,
+                      { fontWeight: '800', textAlign: 'right' },
+                    ]}
+                  >
+                    Dep. Legal
+                  </Text>
+                </View>
+                {PRO_SAUDE_AGE_BRACKETS.map((b, idx) => (
+                  <View key={b.label} style={styles.tableDataRow}>
+                    <Text style={styles.tableCell}>{b.label}</Text>
+                    <Text style={[styles.tableCell, { textAlign: 'right' }]}>
+                      {formatBRL(tbl.titular[idx])}
+                    </Text>
+                    <Text style={[styles.tableCell, { textAlign: 'right' }]}>
+                      {formatBRL(tbl.dependente_legal[idx])}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ))}
+
+            {/* Save new future/historical table */}
+            <Text style={[styles.guideHeading, { marginTop: 10 }]}>
+              Salvar nova tabela no histórico (reajuste anual)
+            </Text>
+            <TextInput
+              style={styles.input}
+              value={newTableName}
+              onChangeText={setNewTableName}
+              placeholder="Nome (ex.: Tabela Pró-Saúde 2027)"
+            />
+            <View style={[styles.twoCol, { marginTop: 8 }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Vigência (DD/MM/AAAA)</Text>
+                <TextInput
+                  style={styles.input}
+                  value={newTableDateBR}
+                  onChangeText={(v) => setNewTableDateBR(maskDateBR(v))}
+                  placeholder="01/01/2027"
+                  keyboardType="number-pad"
+                  maxLength={10}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.label}>Reajuste (%) s/ última</Text>
+                <TextInput
+                  style={styles.input}
+                  value={newTablePctText}
+                  onChangeText={setNewTablePctText}
+                  placeholder="8,0"
+                  keyboardType="decimal-pad"
+                />
+              </View>
+            </View>
+            <Pressable
+              style={[styles.primaryBtn, { marginTop: 10 }]}
+              onPress={handleAddProSaudeTableVersion}
+            >
+              <Text style={styles.primaryBtnText}>
+                Salvar Nova Versão no Histórico
+              </Text>
+            </Pressable>
+          </View>
+        )}
       </View>
 
       {/* Vacations, Leaves, Holidays & Optional Days */}
@@ -1297,5 +1769,77 @@ const styles = StyleSheet.create({
     padding: 12,
     borderWidth: 1,
     borderColor: COLORS.primaryLight,
+  },
+  proSaudeSummary: {
+    marginTop: 10,
+    backgroundColor: COLORS.cardAlt,
+    borderRadius: 12,
+    padding: 11,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    gap: 4,
+  },
+  proSaudeSummaryTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: COLORS.text,
+    flex: 1,
+  },
+  proSaudeSummarySub: {
+    fontSize: 12,
+    color: COLORS.textSecondary,
+  },
+  proSaudeVal: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.primaryDark,
+    fontVariant: ['tabular-nums'],
+  },
+  proSaudeTotalRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginTop: 4,
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.border,
+  },
+  proSaudeTotalLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: COLORS.text,
+  },
+  proSaudeTotalVal: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.danger,
+    fontVariant: ['tabular-nums'],
+  },
+  tableCard: {
+    backgroundColor: COLORS.card,
+    borderRadius: 10,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    marginBottom: 10,
+  },
+  tableHeaderRow: {
+    flexDirection: 'row',
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.borderStrong,
+    marginTop: 6,
+  },
+  tableDataRow: {
+    flexDirection: 'row',
+    paddingVertical: 3,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.bg,
+  },
+  tableCell: {
+    flex: 1,
+    fontSize: 11.5,
+    color: COLORS.text,
+    fontVariant: ['tabular-nums'],
   },
 });

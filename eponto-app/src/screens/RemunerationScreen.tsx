@@ -12,6 +12,8 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { pad2 } from '../domain/defaults';
+import { calculateProSaudeMonthly } from '../domain/proSaude';
 import {
   buildProgressionProjection,
   formatBRL,
@@ -20,6 +22,7 @@ import {
   round2,
   simulateRemuneration,
 } from '../domain/remunerationEngine';
+import { useApp } from '../state/AppContext';
 import {
   createDefaultSimulatorInput,
   FC_VALUES_2026,
@@ -72,6 +75,7 @@ const GDAE_QUICK = [40, 50, 60, 70, 80, 90, 100];
 const FUNPRESP_RATES = [0, 7.5, 8.0, 8.5];
 
 export function RemunerationScreen() {
+  const { settings, todayKey } = useApp();
   const [subTab, setSubTab] = useState<'history' | 'simulator'>('history');
   const [loaded, setLoaded] = useState(false);
   const [state, setState] = useState<RemunerationPersistedState>({
@@ -296,14 +300,34 @@ export function RemunerationScreen() {
     () => simulateRemuneration(state.simulator),
     [state.simulator],
   );
+  const proSaudeToday = useMemo(
+    () => calculateProSaudeMonthly(settings.proSaude, todayKey),
+    [settings.proSaude, todayKey],
+  );
+  const simLiquidoEmConta = useMemo(
+    () => round2(simResult.totalRecebidoComAuxilios - proSaudeToday.totalMonthly),
+    [simResult.totalRecebidoComAuxilios, proSaudeToday.totalMonthly],
+  );
   const padraoInfo = useMemo(
     () => getCargoPadraoInfo(state.simulator.cargo, state.simulator.padrao),
     [state.simulator.cargo, state.simulator.padrao],
   );
-  const progressionRows = useMemo(
-    () => buildProgressionProjection(state.simulator),
-    [state.simulator],
-  );
+  const progressionRows = useMemo(() => {
+    const base = buildProgressionProjection(state.simulator);
+    const [curYear, curMonth, curDay] = todayKey.split('-').map(Number);
+    return base.map((row) => {
+      const yearsAhead = row.padrao - state.simulator.padrao;
+      const futureDateKey = `${curYear + yearsAhead}-${pad2(curMonth)}-${pad2(Math.min(28, curDay))}`;
+      const ps = calculateProSaudeMonthly(settings.proSaude, futureDateKey);
+      return {
+        ...row,
+        futureYear: curYear + yearsAhead,
+        proSaudeMonthly: ps.totalMonthly,
+        titularAge: ps.titularAge,
+        liquidoEmConta: round2(row.totalComAuxilios - ps.totalMonthly),
+      };
+    });
+  }, [state.simulator, settings.proSaude, todayKey]);
   const gdaeScenarios = useMemo(() => {
     const base = simulateRemuneration({ ...state.simulator, monthKind: 'normal' });
     return [40, 60, 80, 100].map((pct) => {
@@ -662,23 +686,43 @@ export function RemunerationScreen() {
             </View>
 
             <Text style={styles.heroCaption}>
-              Total Recebido Estimado (Líquido + Auxílios)
+              {proSaudeToday.totalMonthly > 0
+                ? 'Líquido Estimado em Conta (após Pró-Saúde Fixo)'
+                : 'Total Recebido Estimado (Líquido + Auxílios)'}
             </Text>
             <Text style={styles.heroBig}>
-              {formatBRL(simResult.totalRecebidoComAuxilios)}
+              {formatBRL(
+                proSaudeToday.totalMonthly > 0
+                  ? simLiquidoEmConta
+                  : simResult.totalRecebidoComAuxilios,
+              )}
             </Text>
 
             <View style={styles.heroGrid}>
               <View style={styles.heroMiniBox}>
-                <Text style={styles.heroMiniLabel}>Líquido (após desc.)</Text>
+                <Text style={styles.heroMiniLabel}>
+                  {proSaudeToday.totalMonthly > 0
+                    ? 'Obrigatório + Auxílios'
+                    : 'Líquido (após desc.)'}
+                </Text>
                 <Text style={styles.heroMiniVal}>
-                  {formatBRL(simResult.liquidoAposDescontos)}
+                  {formatBRL(
+                    proSaudeToday.totalMonthly > 0
+                      ? simResult.totalRecebidoComAuxilios
+                      : simResult.liquidoAposDescontos,
+                  )}
                 </Text>
               </View>
               <View style={styles.heroMiniBox}>
-                <Text style={styles.heroMiniLabel}>Bruto Tributável</Text>
+                <Text style={styles.heroMiniLabel}>
+                  {proSaudeToday.totalMonthly > 0
+                    ? `Pró-Saúde (${proSaudeToday.titularAge !== null ? `${proSaudeToday.titularAge}a` : 'Fixo'})`
+                    : 'Bruto Tributável'}
+                </Text>
                 <Text style={styles.heroMiniVal}>
-                  {formatBRL(simResult.brutoTributavel)}
+                  {proSaudeToday.totalMonthly > 0
+                    ? `-${formatBRL(proSaudeToday.totalMonthly)}`
+                    : formatBRL(simResult.brutoTributavel)}
                 </Text>
               </View>
               <View style={styles.heroMiniBox}>
@@ -707,9 +751,9 @@ export function RemunerationScreen() {
             )}
 
             <Text style={styles.heroDisclaimer}>
-              Obs.: O valor líquido depositado em conta ainda terá descontos
-              facultativos/pessoais não incluídos acima (ex.: Pró-Saúde —
-              mensalidade, mensalidade especial e participação).
+              {proSaudeToday.totalMonthly > 0
+                ? `Obs.: Já desconta a contribuição fixa do Pró-Saúde (${proSaudeToday.tableUsed.name}). Coparticipação variável (cód. 503) e outros descontos pessoais ainda podem incidir.`
+                : 'Obs.: O valor líquido depositado em conta ainda terá descontos facultativos/pessoais (ex.: Pró-Saúde). Informe sua data de nascimento na aba Config para calcular o Pró-Saúde fixo automaticamente.'}
             </Text>
           </View>
 
@@ -1237,11 +1281,47 @@ export function RemunerationScreen() {
               />
               <SheetLine label="Auxílios (Isentos)" value={simResult.auxilios} />
               <SheetLine
-                label="TOTAL RECEBIDO"
+                label="TOTAL (OBRIGATÓRIO + AUXÍLIOS)"
                 value={simResult.totalRecebidoComAuxilios}
                 bold
                 highlight
               />
+              {proSaudeToday.totalMonthly > 0 && (
+                <>
+                  <View style={styles.divider} />
+                  <Text style={styles.sheetGroupTitle}>
+                    PRÓ-SAÚDE FIXO ({proSaudeToday.tableUsed.name.toUpperCase()})
+                  </Text>
+                  {proSaudeToday.titularValue > 0 && (
+                    <SheetLine
+                      label={`Titular (${proSaudeToday.titularAge} anos • ${proSaudeToday.titularBracket})`}
+                      value={-proSaudeToday.titularValue}
+                      danger
+                    />
+                  )}
+                  {proSaudeToday.dependentItems.map((d) => (
+                    <SheetLine
+                      key={d.id}
+                      label={`${d.name}${d.age !== null ? ` (${d.age}a)` : ''}`}
+                      value={-d.value}
+                      danger
+                    />
+                  ))}
+                  {proSaudeToday.extraFixedMonthly > 0 && (
+                    <SheetLine
+                      label="Mensalidade Especial / Extra"
+                      value={-proSaudeToday.extraFixedMonthly}
+                      danger
+                    />
+                  )}
+                  <SheetLine
+                    label="LÍQUIDO EM CONTA (APÓS PRÓ-SAÚDE)"
+                    value={simLiquidoEmConta}
+                    bold
+                    highlight
+                  />
+                </>
+              )}
             </View>
           </View>
 
@@ -1264,13 +1344,19 @@ export function RemunerationScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.projMain}>
-                      Líq. {formatBRL(row.liquido)}{' '}
+                      {row.proSaudeMonthly > 0
+                        ? `Conta ${formatBRL(row.liquidoEmConta)}`
+                        : `Líq. ${formatBRL(row.liquido)}`}{' '}
                       <Text style={styles.projTotalSub}>
-                        (c/ aux: {formatBRL(row.totalComAuxilios)})
+                        {row.proSaudeMonthly > 0
+                          ? `(Pró-Saúde: -${formatBRL(row.proSaudeMonthly)})`
+                          : `(c/ aux: ${formatBRL(row.totalComAuxilios)})`}
                       </Text>
                     </Text>
                     <Text style={styles.projSub}>
-                      Classe {row.classe} • Bruto {formatBRL(row.bruto)}
+                      {row.futureYear} • Classe {row.classe}
+                      {row.titularAge !== null ? ` • ${row.titularAge} anos` : ''} •
+                      Bruto {formatBRL(row.bruto)}
                     </Text>
                   </View>
                   <Text
@@ -1452,6 +1538,31 @@ export function RemunerationScreen() {
                     bold
                     highlight
                   />
+                  {(() => {
+                    const histDate = `${detailRecord.year}-${pad2(detailRecord.month)}-15`;
+                    const histPS = calculateProSaudeMonthly(
+                      settings.proSaude,
+                      histDate,
+                    );
+                    if (!histPS.enabled || histPS.totalMonthly <= 0) return null;
+                    return (
+                      <>
+                        <View style={styles.divider} />
+                        <SheetLine
+                          label={`Pró-Saúde fixo est. (${histPS.titularAge !== null ? `${histPS.titularAge}a • ` : ''}${histPS.tableUsed.name})`}
+                          value={-histPS.totalMonthly}
+                          danger
+                        />
+                        <SheetLine
+                          label="Estimativa em conta (s/ copart.)"
+                          value={round2(
+                            detailRecord.totalRecebido - histPS.totalMonthly,
+                          )}
+                          bold
+                        />
+                      </>
+                    );
+                  })()}
                 </View>
 
                 <Text style={styles.facultNote}>
